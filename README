@@ -1,0 +1,14 @@
+Leeco x62X kernel mt6797
+based on Elephone s7 kernel
+
+Working:
+From a functional point of view, practically everything
+
+Not working: сam_cal , bq2589x_dual(kernel use bq25896 driver) , and i dont know. 
+
+P.S.: On the downside, the kernel lags during gaming and causes stutters, but this is easy to fix, and all features work as expected.
+I haven't checked yet if the mobile connection works, but in theory it should.
+
+Defconfig(S2pro_defconfig) !!!
+
+Its release my custom kernel.
