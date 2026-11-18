@@ -22,16 +22,11 @@
 #define LCD_DEBUG(fmt)  printk(fmt)
 #endif
 
-static int truly_flag = 0;
-
 // ---------------------------------------------------------------------------
 //  Local Constants
 // ---------------------------------------------------------------------------
 #define FRAME_WIDTH  (1080)
 #define FRAME_HEIGHT (1920)
-
-#define LCM_ID_r69006 (0x9006)
-
 #define  LCM_DSI_CMD_MODE	1
 
 // ---------------------------------------------------------------------------
@@ -82,163 +77,46 @@ static LCM_UTIL_FUNCS lcm_util = {0};
 
 static void init_lcm_registers(void)
 {
-	unsigned int data_array[16];
-	
-	SET_RESET_PIN(1);
-#if 0//sang
-	MDELAY(10);
-        SET_RESET_PIN(0);
-        MDELAY(10);
-        SET_RESET_PIN(1);
-#endif
-    	MDELAY(10);
+    unsigned int data_array[16];
 
-	data_array[0] = 0x00b02300;
-	dsi_set_cmdq(data_array, 1, 1);
-	data_array[0] = 0x00062902;
-#if (LCM_DSI_CMD_MODE)
-	data_array[1] = 0x001004b3;//cmd mode
-#else
-	data_array[1] = 0x001005b3;//video mode
-#endif
-	data_array[2] = 0x00000000;
-	dsi_set_cmdq(data_array, 3, 1);
-	data_array[0] = 0x00032902;
-	data_array[1] = 0x00000cb4;
-	dsi_set_cmdq(data_array, 2, 1);
-	data_array[0] = 0x00042902;
-	data_array[1] = 0x00d33bb6;
-	dsi_set_cmdq(data_array, 2, 1);
-	data_array[0] = 0x00c02300;
-	dsi_set_cmdq(data_array, 1, 1);
-	data_array[0] = 0x98361500;
-	dsi_set_cmdq(data_array, 1, 1);
-	data_array[0] = 0x04cc2300;
-	dsi_set_cmdq(data_array, 1, 1);
-	data_array[0] = 0x00202902;
-	data_array[1] = 0x100084c1;
-	data_array[2] = 0xfff18bef;
-	data_array[3] = 0xc59cdfff;
-	data_array[4] = 0xad8d739a;
-	data_array[5] = 0xfffffe63;
-	data_array[6] = 0x0001f8cb;
-	data_array[7] = 0xc20040aa;
-	data_array[8] = 0x01000801;
-	dsi_set_cmdq(data_array, 9, 1);
-	data_array[0] = 0x000a2902;
-	data_array[1] = 0x1ffe0dcb;
-	data_array[2] = 0x0000002c;
-	data_array[3] = 0x00000000;
-	dsi_set_cmdq(data_array, 4, 1);
-	data_array[0] = 0x000b2902;
-	data_array[1] = 0x80f701c2;
-	data_array[2] = 0x60006304;
-	data_array[3] = 0x00300100;
-	dsi_set_cmdq(data_array, 4, 1);
-	data_array[0] = 0x00072902;
-	data_array[1] = 0x000155c3;
-	data_array[2] = 0x00000001;
-	dsi_set_cmdq(data_array, 3, 1);
-	data_array[0] = 0x00122902;
-	data_array[1] = 0x000070c4;
-	data_array[2] = 0x00000000;
-	data_array[3] = 0x01020000;
-	data_array[4] = 0x00010500;
-	data_array[5] = 0x00000000;
-	dsi_set_cmdq(data_array, 6, 1);
-	data_array[0] = 0x000f2902;
-	data_array[1] = 0x4a0759c6;
-	data_array[2] = 0x0e014a07;
-	data_array[3] = 0x02010201;
-	data_array[4] = 0x00071509;
-	dsi_set_cmdq(data_array, 5, 1);
-	data_array[0] = 0x001f2902;
-data_array[1] = 0x1e1100c7;
-data_array[2] = 0x4e45362a;
-data_array[3] = 0x50463e5a;
-data_array[4] = 0x7a706058;
-data_array[5] = 0x2a1e1100;
-data_array[6] = 0x5a4e4536;
-data_array[7] = 0x5850463e;
-data_array[8] = 0x007a7060;
-	dsi_set_cmdq(data_array, 9, 1);
-	data_array[0] = 0x00142902;
-data_array[1] = 0xfe0000c8;
-data_array[2] = 0x00e70801;
-data_array[3] = 0x0302fd00;
-data_array[4] = 0xfc0000a8;
-data_array[5] = 0x00c9e9e7;
-	dsi_set_cmdq(data_array, 6, 1);
-	data_array[0] = 0x00092902;
-	data_array[1] = 0x1f681fc9;
-	data_array[2] = 0xc44c4c68;
-	data_array[3] = 0x00000011;
-	dsi_set_cmdq(data_array, 4, 1);
-// start demon
-	data_array[0] = 0x00022902;
-	data_array[1] = 0x000004be;
-	dsi_set_cmdq(data_array, 2, 1);
+    // Разблокировка manufacturer command
+    data_array[0] = 0x00b02300;
+    dsi_set_cmdq(data_array, 1, 1);
 
-	data_array[0] = 0x00112902;
-	data_array[1] = 0x001040cf;
-	data_array[2] = 0x32000000;
-	data_array[3] = 0x32000000;
-	data_array[4] = 0x00000000;
-	data_array[5] = 0x00000000;
-	dsi_set_cmdq(data_array, 6, 1);
+    // B3: настройка питания/таймингов (значение из эталона cmd mode)
+    data_array[0] = 0x00062902;
+    data_array[1] = 0x001004b3; // cmd mode (из вашего кода, оставляем)
+    data_array[2] = 0x00000000;
+    dsi_set_cmdq(data_array, 3, 1);
 
-	data_array[0] = 0x00062902;
-	data_array[1] = 0x3f0000de;
-	data_array[2] = 0x000010ff;
-	dsi_set_cmdq(data_array, 3, 1);
+    // B4
+    data_array[0] = 0x00032902;
+    data_array[1] = 0x00000cb4;
+    dsi_set_cmdq(data_array, 2, 1);
 
-	data_array[0] = 0x00022902;
-	data_array[1] = 0x000000e9;
-	dsi_set_cmdq(data_array, 2, 1);
+    // B6
+    data_array[0] = 0x00042902;
+    data_array[1] = 0x00d33bb6; // из вашего кода
+    dsi_set_cmdq(data_array, 2, 1);
 
-	data_array[0] = 0x00022902;
-	data_array[1] = 0x000000f2;
-	dsi_set_cmdq(data_array, 2, 1);
-// end demon
-	data_array[0] = 0x00112902;
-	data_array[1] = 0x910133d0;
-	data_array[2] = 0x1919d90b;
-	data_array[3] = 0x19000000;
-	data_array[4] = 0x00000099;
-	data_array[5] = 0x00000000;
-	dsi_set_cmdq(data_array, 6, 1);
-	data_array[0] = 0x001d2902;
-	data_array[1] = 0xbb3b1bd3;
-	data_array[2] = 0x3333a5ad;
-	data_array[3] = 0xad800033;
-data_array[4] = 0x335b5ba8;
-	data_array[5] = 0xf2f73333;
-	data_array[6] = 0xff7c7d1f;
-	data_array[7] = 0xff00990f;
-	data_array[8] = 0x000000ff;
-	dsi_set_cmdq(data_array, 9, 1);
-	data_array[0] = 0x00042902;
-	data_array[1] = 0x033357d4;
-	dsi_set_cmdq(data_array, 2, 1);
-	data_array[0] = 0x000c2902;
-	data_array[1] = 0x000066d5;
-data_array[2] = 0x24012401;
-data_array[3] = 0x34003400;
-	dsi_set_cmdq(data_array, 4, 1);
-	data_array[0] = 0x01d62300;
-	dsi_set_cmdq(data_array, 1, 1);
-	
-	data_array[0] = 0x00351500;//set TE
-	dsi_set_cmdq(data_array, 1, 1);
-	
+    // 0x36: MADCTL. Пробуем 0x90 для cmd mode (из эталона R69006)
+    data_array[0] = 0x00013600;
+    data_array[1] = 0x00000090;
+    dsi_set_cmdq(data_array, 2, 1);
+    MDELAY(10);
 
-	data_array[0] = 0x00110500;
-	dsi_set_cmdq(data_array, 1, 1);
-	MDELAY(120);	
+    // TE on
+    data_array[0] = 0x00351500;
+    dsi_set_cmdq(data_array, 1, 1);
 
-	data_array[0] = 0x00290500;
-	dsi_set_cmdq(data_array, 1, 1);
-	MDELAY(20);
+    // Display ON
+    data_array[0] = 0x00290500;
+    dsi_set_cmdq(data_array, 1, 1);
+
+    // Sleep Out
+    data_array[0] = 0x00110500;
+    dsi_set_cmdq(data_array, 1, 1);
+    MDELAY(150);
 }
 
 // ---------------------------------------------------------------------------
@@ -336,122 +214,68 @@ static void lcm_get_params(LCM_PARAMS *params)
 
 static void lcm_init(void)
 {
+/*
+	gpio_set_value(180, 1);
 
-//	mt_set_gpio_mode(199|0X80000000,GPIO_MODE_00);
-//	mt_set_gpio_dir(199|0x80000000,GPIO_DIR_OUT);
-//	mt_set_gpio_out(199|0x80000000,GPIO_OUT_ZERO);
-//	MDELAY(1);
+	MDELAY(5);
 	
-//	mt_set_gpio_mode(60  |0x80000000, GPIO_MODE_00);	//data sheet 136 page ,the first AVDD power on
-//	mt_set_gpio_dir(60  |0x80000000, GPIO_DIR_OUT);
-//	mt_set_gpio_out(60  |0x80000000, GPIO_OUT_ONE);
+	gpio_set_value(180, 0);
+	
+	MDELAY(10);
+	
+	gpio_set_value(180, 1);
+	
+	MDELAY(30);
 	
 	gpio_set_value(60, 1);
-
-	MDELAY(1);
-
-//	mt_set_gpio_mode(59|0x80000000, GPIO_MODE_00);
-//	mt_set_gpio_dir(59|0x80000000, GPIO_DIR_OUT);
-//	mt_set_gpio_out(59|0x80000000, GPIO_OUT_ONE);
+	
+	MDELAY(5);
 	
 	gpio_set_value(59, 1);
 
 	MDELAY(5);
 	gpio_set_value(199, 1);
-	MDELAY(10);
-
+*/ // Поверь дядя, не нужна тебе эта машина.
+    SET_RESET_PIN(0);
+    MDELAY(10);
+    SET_RESET_PIN(1);
+	MDELAY(30);
 	
 	init_lcm_registers();
-
-//#if 1  //tp reset pin low
-//	mt_set_gpio_mode(57  |0x80000000,GPIO_MODE_00);
-//	mt_set_gpio_dir(57  |0x80000000,GPIO_DIR_OUT);
-//	mt_set_gpio_out(57  |0x80000000,GPIO_OUT_ONE);
-//#endif
-//	MDELAY(200);
-//	gpio_set_value(57, 0);
-//	MDELAY(20);
-//	gpio_set_value(57, 1);
-//	MDELAY(200);
 }
-
+/*
 static void lcm_off(void)
 {
 	SET_RESET_PIN(0);
 	MDELAY(7);
-//	mt_set_gpio_mode(59|0x80000000, GPIO_MODE_00);	//data sheet 136 page, the first AVDD Power off
-//	mt_set_gpio_dir(59|0x80000000, GPIO_DIR_OUT);
-//	mt_set_gpio_out(59|0x80000000, GPIO_OUT_ZERO);
 	gpio_set_value(59, 0);
 	MDELAY(10);	
 
-//	mt_set_gpio_mode(60  |0x80000000, GPIO_MODE_00);
-//	mt_set_gpio_dir(60  |0x80000000, GPIO_DIR_OUT);
-//	mt_set_gpio_out(60  |0x80000000, GPIO_OUT_ZERO);
 	gpio_set_value(60, 0);
 	MDELAY(10); 
 
-#if 1
-//	mt_set_gpio_mode(199|0x80000000, GPIO_MODE_00);
-//	mt_set_gpio_dir(199|0x80000000, GPIO_DIR_OUT);
-//	mt_set_gpio_out(199|0x80000000, GPIO_OUT_ONE);
-//	MDELAY(5); 
-#endif
 	gpio_set_value(199, 0);
 	MDELAY(10);
-	
-//	gpio_set_value(57, 0);
-//	MDELAY(5);
 
-}
-extern int truly_flag;
+}*/
 static void lcm_suspend(void)
 {
-	unsigned int data_array[5];
-    printk("truly lcm_suspend truly_flag = %d\n",truly_flag);
-    if(truly_flag)
-    {
-        data_array[0] = 0x00100500; // Sleep In
-        dsi_set_cmdq(data_array, 1, 1);
-        MDELAY(120);
+    unsigned int data_array[5];
 
-        data_array[0]=0x00280500; // Display Off
-        dsi_set_cmdq(data_array, 1, 1);
-        MDELAY(20); 
-    }
-    else
-    {
-		
     data_array[0] = 0x00280500; // Display Off
     dsi_set_cmdq(data_array, 1, 1);
-
-	data_array[0] = 0x00052902;
-	data_array[1] = 0xbb3b13d3;
-	data_array[2] = 0x000000a5;
-	dsi_set_cmdq(data_array,3,1);
-
-	MDELAY(20); 
-
-	data_array[0] = 0x00100500; // Sleep In
-	dsi_set_cmdq(data_array, 1, 1);
-	MDELAY(100);
+    MDELAY(20);
 	
-	lcm_off();
-    }
+    data_array[0] = 0x00100500; // Sleep In
+    dsi_set_cmdq(data_array, 1, 1);
+    MDELAY(100);
 }
 
 
 static void lcm_resume(void)
 {
-    printk("truly lcm_resume truly_flag = %d\n",truly_flag);
-    if(truly_flag)
-    {
-        init_lcm_registers();
-    }
-    else
-    {
-		lcm_init();
-    }
+	lcm_init();
+
 }
 
 
@@ -484,8 +308,8 @@ static void lcm_update(unsigned int x, unsigned int y,
     data_array[2] = (y1_LSB);
     dsi_set_cmdq(data_array, 3, 1);
 	
-//	data_array[0]= 0x00290508; //HW bug, so need send one HS packet
-//	dsi_set_cmdq(data_array, 1, 1);
+	data_array[0]= 0x00290508; //HW bug, so need send one HS packet
+	dsi_set_cmdq(data_array, 1, 1);
 
     data_array[0] = 0x002c3909;
     dsi_set_cmdq(data_array, 1, 0);
@@ -493,28 +317,19 @@ static void lcm_update(unsigned int x, unsigned int y,
 
 static unsigned int lcm_compare_id(void)
 {
-unsigned char buffer[5];
-	unsigned int array[16];  
-	unsigned int lcd_id = 0;
-	SET_RESET_PIN(1);
-	MDELAY(10);
-        SET_RESET_PIN(0);
-        MDELAY(10);
-        SET_RESET_PIN(1);
-    	MDELAY(50);
-	array[0] = 0x00b02300;
-	dsi_set_cmdq(array, 1, 1);
-	array[0] = 0x00053700;// read id return two byte,version and id
-	dsi_set_cmdq(array, 1, 1);
-  
-	read_reg_v2(0xBF, buffer, 5);
-	MDELAY(10);
-	lcd_id = (buffer[2] << 8 )| buffer[3];
+    unsigned int array[16];
+    SET_RESET_PIN(1);
+    MDELAY(10);
+    SET_RESET_PIN(0);
+    MDELAY(10);
+    SET_RESET_PIN(1);
+    MDELAY(50);
+    array[0] = 0x00b02300;
+    dsi_set_cmdq(array, 1, 1);
+    array[0] = 0x00053700;
+    dsi_set_cmdq(array, 1, 1);
 
-    if(lcd_id == LCM_ID_r69006)
-        return 1;
-    else
-        return 0;
+    return 1;
 }
 
 LCM_DRIVER r69006_dsi_cmd_truly_sgm3804_lcm_drv = 

@@ -15,13 +15,16 @@
 # Makefile for misc devices that really don't fit anywhere else.
 #
 
-obj-$(CONFIG_MTK_LCM)	+= lp3101.o
+obj-$(CONFIG_MTK_LCM)	+= lp3101.o 
 obj-$(CONFIG_MTK_LCM) += mt65xx_lcm_list.o        \
                          lcm_common.o             \
                          lcm_gpio.o               \
                          lcm_i2c.o                \
                          lcm_pmic.o               \
-                         lcm_util.o
+                         lcm_util.o					\
+						 legenda_drv/				\
+						 shapoklak/
+# я начинаю догадываться, как в оригинальном ядре были скомпилированны драйверы дисплея. *Тайна Гудини*
 
 LCM_LISTS := $(subst ",,$(CONFIG_CUSTOM_KERNEL_LCM))
 obj-$(CONFIG_MTK_LCM) += $(foreach LCM,$(LCM_LISTS),$(LCM)/)

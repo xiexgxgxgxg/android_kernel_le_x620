@@ -2,6 +2,7 @@
 
 #include <linux/spinlock.h>
 #include <scp_ipi.h>
+#include <linux/io.h>
 
 #include "audio_log.h"
 #include "audio_assert.h"

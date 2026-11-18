@@ -932,36 +932,13 @@ static void lcm_update(unsigned int x, unsigned int y,
 
 static unsigned int lcm_compare_id(void)
 {
-#if 1
-	unsigned char id=0;
-	unsigned char id1=0;
-	unsigned char id2=0;
 	unsigned char buffer[2];
 	unsigned int array[16]; 
 
 	array[0] = 0x00023700;// return byte number
 	dsi_set_cmdq(array, 1, 1);
 	MDELAY(10);
-	read_reg_v2(0xDA, buffer, 1);
-	id = buffer[0]; 
-
-	read_reg_v2(0xDB, buffer, 1);
-	id1 = buffer[0]; 
-
-	read_reg_v2(0xDC, buffer, 1);
-	id2 = buffer[0]; 
-#endif
-
-
-	#if defined(BUILD_LK)
-	printf("%s id(%x)  id1(%x) id2(%x)\n", __func__,id,id1,id2);
-	#else
-	printk("alvin:%s id(%x)  id1(%x) id2(%x)\n", __func__,id,id1,id2);
-	#endif
-	if(id == 0xb2 && id1 == 0x68 ) //&& id2 == 0x81
-		return 1;
-	else
-		return 0; 
+	return 1;
 }
 
 LCM_DRIVER boe_nt36760_dsi_cmd_sgm3804_lcm_drv = 

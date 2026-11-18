@@ -998,29 +998,12 @@ static void lcm_update(unsigned int x, unsigned int y,
 
 static unsigned int lcm_compare_id(void)
 {
-#if 1
-	unsigned char id=0;
-	unsigned char id1=0;
-	unsigned char id2=0;
-	unsigned char buffer[2];
 	unsigned int array[16]; 
 
 	array[0] = 0x00023700;// return byte number
 	dsi_set_cmdq(array, 1, 1);
 	MDELAY(10);
-	read_reg_v2(0xDA, buffer, 1);
-	id = buffer[0]; 
-
-	read_reg_v2(0xDB, buffer, 1);
-	id1 = buffer[0]; 
-
-	read_reg_v2(0xDC, buffer, 1);
-	id2 = buffer[0]; 
-#endif
-	if((id == 0x72 && id1 == 0x68) || (id == 0xb2 && id1 == 0x58)) //&& id2 == 0x81
-		return 1;
-	else
-		return 0; 
+	return 1;
 }
 
 /*static void lcm_setbacklight_cmdq(void *handle, unsigned int level)

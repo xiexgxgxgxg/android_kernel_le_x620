@@ -34,6 +34,8 @@ LCM_DSI_MODE_CON lcm_dsi_mode;
 #endif
 
 LCM_DRIVER *lcm_driver_list[] = {
+&legenda_drv,
+&shapoklak_drv,
 #if defined(R69006_DSI_CMD_TRULY_SGM3804)
 	&r69006_dsi_cmd_truly_sgm3804_lcm_drv,
 #endif

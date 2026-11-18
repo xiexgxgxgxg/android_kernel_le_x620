@@ -25,6 +25,7 @@
 #include <linux/slab.h>
 #include <linux/clk.h>
 #include <mt-plat/sync_write.h>
+#include <linux/semaphore.h>
 
 /* MSDC_SWITCH_MODE_WHEN_ERROR */
 #ifndef CONFIG_MTK_EMMC_CQ_SUPPORT

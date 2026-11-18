@@ -16,6 +16,8 @@
 
 #include <lcm_drv.h>
 
+extern LCM_DRIVER legenda_drv;
+extern LCM_DRIVER shapoklak_drv;
 extern LCM_DRIVER boe_nt36760_dsi_cmd_sgm3804_lcm_drv;
 extern LCM_DRIVER b28c61;
 extern LCM_DRIVER r69006_dsi_cmd_truly_sgm3804_lcm_drv;

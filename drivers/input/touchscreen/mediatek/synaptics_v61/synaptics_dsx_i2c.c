@@ -1645,13 +1645,13 @@ static int touch_event_handler(void *data)
 
             if (!rmi4_data->touch_stopped && rmi4_data->i2c_enabled)
                 synaptics_rmi4_sensor_report(rmi4_data);
-        }
 
 #ifdef CONFIG_OF_TOUCH
-        enable_irq(touch_irq_dsx);
+            enable_irq(touch_irq_dsx);
 #else
-        mt_eint_unmask(CUST_EINT_TOUCH_PANEL_NUM);
+            mt_eint_unmask(CUST_EINT_TOUCH_PANEL_NUM);
 #endif
+        }
     }
 
     return 0;
@@ -3413,14 +3413,9 @@ static int synaptics_rmi4_probe(struct i2c_client *client,
 		goto err_set_input_dev;
 	}
 
-#ifdef CONFIG_OF_TOUCH
 	tpd_gpio_as_int(1);
-	tpd_irq_registration();
-#else
-	TPD_GPIO_AS_INT(1);
-	mt_eint_registration(CUST_EINT_TOUCH_PANEL_NUM,
-			EINTF_TRIGGER_FALLING, tpd_eint_handler, 1);
-#endif
+	if (tpd_irq_registration() == 0)
+		rmi4_data->irq_enabled = true;
 
 	retval = synaptics_rmi4_irq_enable(rmi4_data, true);
 	if (retval < 0) {

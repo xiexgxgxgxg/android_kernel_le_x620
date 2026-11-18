@@ -1647,7 +1647,7 @@ static void mt_battery_update_EM(struct battery_data *bat_data)
 	bat_data->present_smb = g_present_smb;
 	battery_log(BAT_LOG_FULL, "status_smb = %d, capacity_smb = %d, present_smb = %d\n",
 		    bat_data->status_smb, bat_data->capacity_smb, bat_data->present_smb);
-	if ((BMT_status.UI_SOC2 == 100) && (BMT_status.charger_exist == KAL_TRUE))
+	if ((bat_data->BAT_CAPACITY == 100) && (BMT_status.charger_exist == KAL_TRUE))
 		bat_data->BAT_STATUS = POWER_SUPPLY_STATUS_FULL;
 
 #ifdef CONFIG_MTK_DISABLE_POWER_ON_OFF_VOLTAGE_LIMITATION
@@ -2729,6 +2729,8 @@ void update_battery_2nd_info(int status_smb, int capacity_smb, int present_smb)
 
 void do_chrdet_int_task(void)
 {
+	int cw_soc = cw2015_get_soc();
+	int cur_soc = (cw_soc >= 0) ? cw_soc : BMT_status.UI_SOC2;
 	if (g_bat_init_flag == KAL_TRUE) {
 #if !defined(CONFIG_MTK_DUAL_INPUT_CHARGER_SUPPORT)
 		if (upmu_is_chr_det() == KAL_TRUE) {
@@ -2800,11 +2802,12 @@ void do_chrdet_int_task(void)
 		cable_in_uevent = 1;
 
 		/* reset_parameter_dod_charger_plug_event(); */
-		wakeup_fg_algo(FG_CHARGER);
+		//wakeup_fg_algo(FG_CHARGER);
 		/* Place charger detection and battery update here is used to speed up charging icon display. */
 
 		mt_battery_charger_detect_check();
-		if (BMT_status.UI_SOC2 == 100 && BMT_status.charger_exist == KAL_TRUE) {
+
+		if (cur_soc == 100 && BMT_status.charger_exist == KAL_TRUE) {
 			BMT_status.bat_charging_state = CHR_BATFULL;
 			BMT_status.bat_full = KAL_TRUE;
 			g_charging_full_reset_bat_meter = KAL_TRUE;
@@ -2853,14 +2856,14 @@ void BAT_thread(void)
 		battery_log(BAT_LOG_CRTI, "[FG BAT_thread]FG_MAIN because IPOH  .\n");
 		battery_meter_set_init_flag(false);
 		fgauge_algo_run_get_init_data();
-		wakeup_fg_algo((FG_MAIN));
+		/* wakeup_fg_algo((FG_MAIN)); */
 		fg_ipoh_reset = 0;
 		bat_spm_timeout = FALSE;
 	} else if (bat_spm_timeout) {
-		wakeup_fg_algo((FG_MAIN + FG_RESUME));
+		/* wakeup_fg_algo((FG_MAIN + FG_RESUME)); */
 		bat_spm_timeout = FALSE;
 	} else {
-		wakeup_fg_algo(FG_MAIN);
+		/* wakeup_fg_algo(FG_MAIN); */
 	}
 	mt_battery_charger_detect_check();
 	mt_battery_GetBatteryData();
@@ -2946,9 +2949,9 @@ int bat_update_thread(void *x)
 	/* Run on a process content */
 	while (1) {
 		mutex_lock(&bat_update_mutex);
-#ifdef USING_SMOOTH_UI_SOC2
-		battery_meter_smooth_uisoc2();
-#endif
+//#ifdef USING_SMOOTH_UI_SOC2
+//		battery_meter_smooth_uisoc2();
+//#endif
 		mt_battery_update_status();
 		mutex_unlock(&bat_update_mutex);
 

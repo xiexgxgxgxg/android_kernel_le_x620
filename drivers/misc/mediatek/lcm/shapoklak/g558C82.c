@@ -1,0 +1,347 @@
+#ifndef BUILD_LK
+#include <linux/string.h>
+#include <linux/kernel.h>
+#endif
+#include "lcm_drv.h"
+
+#ifdef BUILD_LK
+	#include <platform/upmu_common.h>
+	#include <platform/mt_gpio.h>
+	#include <platform/mt_i2c.h> 
+	#include <platform/mt_pmic.h>
+	#include <string.h>
+#endif
+//#include <linux/gpio.h>
+#include <mt-plat/mt_gpio.h>
+#include <linux/gpio.h>
+//#include <mt-plat/mt_pm_ldo.h>
+
+#ifdef BUILD_LK
+#define LCD_DEBUG(fmt)  dprintf(CRITICAL,fmt)
+#else
+#define LCD_DEBUG(fmt)  printk(fmt)
+#endif
+
+// ---------------------------------------------------------------------------
+//  Local Constants
+// ---------------------------------------------------------------------------
+#define FRAME_WIDTH  (1080)
+#define FRAME_HEIGHT (1920)
+#define  LCM_DSI_CMD_MODE	1
+
+// ---------------------------------------------------------------------------
+//  Local Variables
+// ---------------------------------------------------------------------------
+
+static LCM_UTIL_FUNCS lcm_util = {0};
+
+#define SET_RESET_PIN(v)    (lcm_util.set_reset_pin((v)))
+
+#define UDELAY(n) (lcm_util.udelay(n))
+#define MDELAY(n) (lcm_util.mdelay(n))
+
+
+// ---------------------------------------------------------------------------
+//  Local Functions
+// ---------------------------------------------------------------------------
+
+#define dsi_set_cmdq_V2(cmd, count, ppara, force_update)	        lcm_util.dsi_set_cmdq_V2(cmd, count, ppara, force_update)
+#define dsi_set_cmdq(pdata, queue_size, force_update)				lcm_util.dsi_set_cmdq(pdata, queue_size, force_update)
+#define wrtie_cmd(cmd)												lcm_util.dsi_write_cmd(cmd)
+#define write_regs(addr, pdata, byte_nums)							lcm_util.dsi_write_regs(addr, pdata, byte_nums)
+#define read_reg(cmd)												lcm_util.dsi_dcs_read_lcm_reg(cmd)
+#define read_reg_v2(cmd, buffer, buffer_size)   					lcm_util.dsi_dcs_read_lcm_reg_v2(cmd, buffer, buffer_size)   
+
+
+#ifndef BUILD_LK
+#include <linux/kernel.h>
+#include <linux/module.h>  
+#include <linux/fs.h>
+#include <linux/slab.h>
+#include <linux/init.h>
+#include <linux/list.h>
+#include <linux/i2c.h>
+#include <linux/irq.h>
+//#include <linux/jiffies.h>
+#include <linux/uaccess.h>
+//#include <linux/delay.h>
+#include <linux/interrupt.h>
+#include <linux/io.h>
+#include <linux/platform_device.h>
+/***************************************************************************** 
+ * Define
+ *****************************************************************************/
+
+#endif
+
+
+static void init_lcm_registers(void)
+{
+    unsigned int data_array[16];
+
+    // Разблокировка manufacturer command
+    data_array[0] = 0x00b02300;
+    dsi_set_cmdq(data_array, 1, 1);
+
+    // B3: настройка питания/таймингов (значение из эталона cmd mode)
+    data_array[0] = 0x00062902;
+    data_array[1] = 0x001004b3; // cmd mode (из вашего кода, оставляем)
+    data_array[2] = 0x00000000;
+    dsi_set_cmdq(data_array, 3, 1);
+
+    // B4
+    data_array[0] = 0x00032902;
+    data_array[1] = 0x00000cb4;
+    dsi_set_cmdq(data_array, 2, 1);
+
+    // B6
+    data_array[0] = 0x00042902;
+    data_array[1] = 0x00d33bb6; // из вашего кода
+    dsi_set_cmdq(data_array, 2, 1);
+
+    // 0x36: MADCTL. Пробуем 0x90 для cmd mode (из эталона R69006)
+    data_array[0] = 0x00013600;
+    data_array[1] = 0x00000090;
+    dsi_set_cmdq(data_array, 2, 1);
+    MDELAY(10);
+
+    // TE on
+    data_array[0] = 0x00351500;
+    dsi_set_cmdq(data_array, 1, 1);
+
+    // Display ON
+    data_array[0] = 0x00290500;
+    dsi_set_cmdq(data_array, 1, 1);
+
+    // Sleep Out
+    data_array[0] = 0x00110500;
+    dsi_set_cmdq(data_array, 1, 1);
+    MDELAY(150);
+}
+
+// ---------------------------------------------------------------------------
+//  LCM Driver Implementations
+// ---------------------------------------------------------------------------
+
+static void lcm_set_util_funcs(const LCM_UTIL_FUNCS *util)
+{
+    memcpy(&lcm_util, util, sizeof(LCM_UTIL_FUNCS));
+}
+
+
+static void lcm_get_params(LCM_PARAMS *params)
+{
+
+		memset(params, 0, sizeof(LCM_PARAMS));
+	
+		params->type   = LCM_TYPE_DSI;
+
+		params->width  = FRAME_WIDTH;
+		params->height = FRAME_HEIGHT;
+ 		params->physical_height = 110000;
+        		params->physical_width = 62000;
+		// enable tearing-free
+		params->dbi.te_mode 				= LCM_DBI_TE_MODE_VSYNC_ONLY;
+
+//		params->dbi.te_mode 				= LCM_DBI_TE_MODE_DISABLED;
+		params->dbi.te_edge_polarity		= LCM_POLARITY_RISING;
+
+        #if (LCM_DSI_CMD_MODE)
+		params->dsi.mode   = CMD_MODE;
+        #else
+		params->dsi.mode   = BURST_VDO_MODE;
+        #endif
+	
+		// DSI
+		/* Command mode setting */
+		//1 Three lane or Four lane
+		params->dsi.LANE_NUM				= LCM_FOUR_LANE;
+		//The following defined the fomat for data coming from LCD engine.
+		params->dsi.data_format.color_order = LCM_COLOR_ORDER_RGB;
+		params->dsi.data_format.trans_seq   = LCM_DSI_TRANS_SEQ_MSB_FIRST;
+		params->dsi.data_format.padding     = LCM_DSI_PADDING_ON_LSB;
+		params->dsi.data_format.format      = LCM_DSI_FORMAT_RGB888;
+
+		// Highly depends on LCD driver capability.
+		// Not support in MT6573
+		//params->dsi.packet_size=256;
+
+		#if (LCM_DSI_CMD_MODE)	
+		params->dsi.intermediat_buffer_num = 4;//because DSI/DPI HW design change, this parameters should be 0 when video mode in MT658X; or memory leakage
+		#else	
+		params->dsi.intermediat_buffer_num = 0;
+		#endif
+		
+		params->dsi.cont_clock = 0;
+		params->dsi.PS=LCM_PACKED_PS_24BIT_RGB888;
+		//params->dsi.word_count=720*3;	
+		params->dsi.vertical_sync_active				= 15;//1;
+		params->dsi.vertical_backporch					= 9;
+		params->dsi.vertical_frontporch					= 3;//2;
+		params->dsi.vertical_active_line				= FRAME_HEIGHT; 
+
+		params->dsi.horizontal_sync_active				= 20;//20//////===50
+		params->dsi.horizontal_backporch				= 82;//80//////===120
+		params->dsi.horizontal_frontporch				= 100;//100////====120
+		params->dsi.horizontal_active_pixel				= FRAME_WIDTH;
+		params->dsi.esd_check_enable = 1;
+		params->dsi.customization_esd_check_enable      = 0;
+		params->dsi.lcm_esd_check_table[0].cmd          = 0x0A;
+		params->dsi.lcm_esd_check_table[0].count        = 1;
+		params->dsi.lcm_esd_check_table[0].para_list[0] = 0x1C;
+
+		//params->dsi.clk_lp_per_line_enable = true;
+
+		// Bit rate calculation
+		//1 Every lane speed
+		#if 0
+		params->dsi.pll_div1=0;		// div1=0,1,2,3;div1_real=1,2,4,4 ----0: 546Mbps  1:273Mbps
+		params->dsi.pll_div2=0;		// div2=0,1,2,3;div1_real=1,2,4,4	
+		params->dsi.fbk_div =0x12;    // fref=26MHz, fvco=fref*(fbk_div+1)*2/(div1_real*div2_real)	
+		#endif
+#if 0
+		
+		#if (LCM_DSI_CMD_MODE)
+			params->dsi.PLL_CLOCK=330;
+		#else
+			params->dsi.PLL_CLOCK=340;
+		#endif
+#else
+		params->dsi.PLL_CLOCK=460;
+#endif
+    //  params->dsi.ssc_disable = 1;
+}
+
+static void lcm_init(void)
+{
+/*
+	gpio_set_value(180, 1);
+
+	MDELAY(5);
+	
+	gpio_set_value(180, 0);
+	
+	MDELAY(10);
+	
+	gpio_set_value(180, 1);
+	
+	MDELAY(30);
+	
+	gpio_set_value(60, 1);
+	
+	MDELAY(5);
+	
+	gpio_set_value(59, 1);
+
+	MDELAY(5);
+	gpio_set_value(199, 1);
+*/ // Поверь дядя, не нужна тебе эта машина.
+    SET_RESET_PIN(0);
+    MDELAY(10);
+    SET_RESET_PIN(1);
+	MDELAY(30);
+	
+	init_lcm_registers();
+}
+/*
+static void lcm_off(void)
+{
+	SET_RESET_PIN(0);
+	MDELAY(7);
+	gpio_set_value(59, 0);
+	MDELAY(10);	
+
+	gpio_set_value(60, 0);
+	MDELAY(10); 
+
+	gpio_set_value(199, 0);
+	MDELAY(10);
+
+}*/
+static void lcm_suspend(void)
+{
+    unsigned int data_array[5];
+
+    data_array[0] = 0x00280500; // Display Off
+    dsi_set_cmdq(data_array, 1, 1);
+    MDELAY(20);
+	
+    data_array[0] = 0x00100500; // Sleep In
+    dsi_set_cmdq(data_array, 1, 1);
+    MDELAY(100);
+}
+
+
+static void lcm_resume(void)
+{
+	lcm_init();
+
+}
+
+
+static void lcm_update(unsigned int x, unsigned int y,
+                       unsigned int width, unsigned int height)
+{
+    unsigned int x0 = x;
+    unsigned int y0 = y;
+    unsigned int x1 = x0 + width - 1;
+    unsigned int y1 = y0 + height - 1;
+
+    unsigned char x0_MSB = ((x0 >> 8) & 0xFF);
+    unsigned char x0_LSB = (x0 & 0xFF);
+    unsigned char x1_MSB = ((x1 >> 8) & 0xFF);
+    unsigned char x1_LSB = (x1 & 0xFF);
+    unsigned char y0_MSB = ((y0 >> 8) & 0xFF);
+    unsigned char y0_LSB = (y0 & 0xFF);
+    unsigned char y1_MSB = ((y1 >> 8) & 0xFF);
+    unsigned char y1_LSB = (y1 & 0xFF);
+
+    unsigned int data_array[16];
+
+    data_array[0] = 0x00053902;
+    data_array[1] = (x1_MSB << 24) | (x0_LSB << 16) | (x0_MSB << 8) | 0x2a;
+    data_array[2] = (x1_LSB);
+    dsi_set_cmdq(data_array, 3, 1);
+
+    data_array[0] = 0x00053902;
+    data_array[1] = (y1_MSB << 24) | (y0_LSB << 16) | (y0_MSB << 8) | 0x2b;
+    data_array[2] = (y1_LSB);
+    dsi_set_cmdq(data_array, 3, 1);
+	
+	data_array[0]= 0x00290508; //HW bug, so need send one HS packet
+	dsi_set_cmdq(data_array, 1, 1);
+
+    data_array[0] = 0x002c3909;
+    dsi_set_cmdq(data_array, 1, 0);
+}
+
+static unsigned int lcm_compare_id(void)
+{
+    unsigned int array[16];
+    SET_RESET_PIN(1);
+    MDELAY(10);
+    SET_RESET_PIN(0);
+    MDELAY(10);
+    SET_RESET_PIN(1);
+    MDELAY(50);
+    array[0] = 0x00b02300;
+    dsi_set_cmdq(array, 1, 1);
+    array[0] = 0x00053700;
+    dsi_set_cmdq(array, 1, 1);
+
+    return 1;
+}
+
+LCM_DRIVER shapoklak_drv = 
+{
+    .name   	= "558C82",
+	.set_util_funcs = lcm_set_util_funcs,
+	.get_params     = lcm_get_params,
+	.init           = lcm_init,
+	.suspend        = lcm_suspend,
+	.resume         = lcm_resume,
+	.compare_id     = lcm_compare_id,
+	//.esd_check   = lcm_esd_check,
+    //.esd_recover   = lcm_esd_recover,
+    .update         = lcm_update,
+};

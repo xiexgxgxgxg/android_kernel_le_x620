@@ -150,7 +150,12 @@ void tusb320_eint_work(struct work_struct *data)
         break;
 
     case AudioAccessory:
-    case AudioChargedThruAccessory:
+	case AudioChargedThruAccessory:
+		trigger_driver(DEVICE_TYPE, DISABLE, DONT_CARE);
+		msleep(50);
+		trigger_driver(HOST_TYPE, ENABLE, DONT_CARE);
+		tusb_printk(K_INFO, "Audio accessory: switched to HOST mode\n");
+		break;
     case UnsupportedAccessory:
         tusb_printk(K_INFO, "accessory\n");
         break;

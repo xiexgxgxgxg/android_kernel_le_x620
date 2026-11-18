@@ -2931,7 +2931,7 @@ static kal_uint32 get_resolution(MSDK_SENSOR_RESOLUTION_INFO_STRUCT *sensor_reso
     sensor_resolution->SensorEffectiveVideoHeight = 2008;
     sensor_resolution->SensorEffectiveHighSpeedVideoWidth = 2672;
     sensor_resolution->SensorEffectiveHighSpeedVideoHeight = 2008;
-	// Этот охуенный костыль связан с тем, что hal писал человек не гетеросексуалной ориентации и ссылается на некий параметр xxx из get_resolution, а какой я не ебу.
+	// Этот охуенный костыль связан с тем, что hal писал человек не гетеросексуалной ориентации и ссылается на некий параметр xxx studentki.com из get_resolution, а какой я не ебу.
     return ERROR_NONE;
 }
 
