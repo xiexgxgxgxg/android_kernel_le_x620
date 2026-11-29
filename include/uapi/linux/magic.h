@@ -31,7 +31,7 @@
 #define PSTOREFS_MAGIC		0x6165676C
 #define EFIVARFS_MAGIC		0xde5e81e4
 #define HOSTFS_SUPER_MAGIC	0x00c0ffee
-
+#define SDCARDFS_SUPER_MAGIC	0x5dca2df5
 #define MINIX_SUPER_MAGIC	0x137F		/* minix v1 fs, 14 char names */
 #define MINIX_SUPER_MAGIC2	0x138F		/* minix v1 fs, 30 char names */
 #define MINIX2_SUPER_MAGIC	0x2468		/* minix v2 fs, 14 char names */

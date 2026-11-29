@@ -1,4 +1,18 @@
 /*
+* Copyright (C) 2016 MediaTek Inc.
+*
+* This program is free software: you can redistribute it and/or modify it under the terms of the
+* GNU General Public License version 2 as published by the Free Software Foundation.
+*
+* This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+* without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+* See the GNU General Public License for more details.
+*
+* You should have received a copy of the GNU General Public License along with this program.
+* If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/*
 ** Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/include/config.h#3
 */
 
@@ -100,6 +114,7 @@
 #define CFG_SUPPORT_RX_HT_GF        1	/* 802.11n RX HT green-field capability */
 #define CFG_SUPPORT_BFEE            1
 #define CFG_SUPPORT_WAPI            1
+#define CFG_SUPPORT_FCC_DYNAMIC_TX_PWR_ADJUST	0  /* Support FCC/CE Dynamic Tx Power Adjust */
 
 /*------------------------------------------------------------------------------
  * SLT Option
@@ -126,13 +141,14 @@
 #define CFG_TCP_IP_CHKSUM_OFFLOAD               1	/* !< 1: Enable TCP/IP header checksum offload
 							   0: Disable */
 #define CFG_TCP_IP_CHKSUM_OFFLOAD_NDIS_60       0
+
 #endif
 
 #define CFG_BSS_DISAPPEAR_THRESOLD             20	/*unit: sec */
 #define CFG_NEIGHBOR_AP_CHANNEL_NUM            50
 #define CFG_MAX_NUM_OF_CHNL_INFO               50
 #define CFG_SELECT_BSS_BASE_ON_MULTI_PARAM     1
-#define CFG_SELECT_BSS_BASE_ON_RSSI            1
+#define CFG_SELECT_BSS_BASE_ON_RSSI            0
 
 /* 2 Flags for Driver Parameters */
 /*------------------------------------------------------------------------------
@@ -298,8 +314,22 @@
 #endif
 #define CFG_NUM_OF_RX1_HIF_DESC                 2
 
-/*! Max. buffer hold by QM */
-#define CFG_NUM_OF_QM_RX_PKT_NUM                512
+/*! Maximum buffer hold by QM, it should cover below two scenarios:
+ *
+ *  - RX_PKT_DESTINATION_HOST
+ *     the maximum packets queued in reordering buffer (consider all BA sessions concurrency):
+ *     CFG_NUM_OF_RX_BA_AGREEMENTS * (WinSize - 1) = 8 * 67 = 536
+ *
+ *  - RX_PKT_DESTINATION_FORWARD
+ *     the maximum packets queued in reordering buffer (consider two BA sessions concurrency for TGn AP 4.2.25)
+ *     +
+ *     the maximum pending forwarding count queued in TxQue (since the SwRfb consumed
+ *     by forwarding frame will be freed in hif_thread until the corresponding MSDU is sent out,
+ *     this may be blocked by hif_thread receiving procedure, we should reserve buffer here):
+ *     2 * (WinSize - 1) + QM_FWD_PKT_QUE_HIGH_THRESHOLD = 2 * 67 + 512 = 646
+ *
+ */
+#define CFG_NUM_OF_QM_RX_PKT_NUM                646
 
 /*! Maximum number of SW RX packet buffer */
 #define CFG_RX_MAX_PKT_NUM                      ((CFG_NUM_OF_RX0_HIF_DESC + CFG_NUM_OF_RX1_HIF_DESC) * 3 \
@@ -349,7 +379,12 @@
  * Flags and Parameters for CMD/RESPONSE
  *------------------------------------------------------------------------------
  */
-#define CFG_RESPONSE_POLLING_TIMEOUT            512
+#define CFG_RESPONSE_POLLING_TIMEOUT            105
+#define CFG_RESPONSE_CLEAR_RDY_TIMEOUT		100
+#define CFG_MCU_POWER_OFF_POLLING_CNT		5
+#define CFG_MCU_POWER_OFF_MAGIC_CODE		0xa0000001
+#define CFG_MCU_POWER_OFF_MAILBOX_INDEX		0x1
+#define CFG_MCU_POWER_OFF_SOFTINT_BIT		16
 
 /*------------------------------------------------------------------------------
  * Flags and Parameters for Protocol Stack
@@ -400,10 +435,9 @@
  * Auto Channel Selection maximun channel number
  *------------------------------------------------------------------------------
  */
-/* MAX_CHN_NUM: CH1~CH14, CH36~CH48, CH52~CH64, CH100~CH144, CH149~CH165*/
-#define MAX_CHN_NUM                             (MAX_2G_BAND_CHN_NUM + MAX_5G_BAND_CHN_NUM)
+#define MAX_CHN_NUM                             39 /* CH1~CH14, CH36~CH48, CH52~CH64, CH100~CH144, CH149~CH165 */
 #define MAX_2G_BAND_CHN_NUM                     14
-#define MAX_5G_BAND_CHN_NUM                     25
+#define ACS_PRINT_BUFFER_LEN                   200
 
 /*------------------------------------------------------------------------------
  * Flags and Parameters for Ad-Hoc
@@ -418,6 +452,10 @@
  * Flags and Parameters for Maximum Scan SSID number
  *------------------------------------------------------------------------------
  */
+#define CFG_SUPPORT_SCHED_SCN_SSID_SETS		1 /* Sched Scan support hidden SSID */
+#if CFG_SUPPORT_SCHED_SCN_SSID_SETS
+#define CFG_SCAN_HIDDEN_SSID_MAX_NUM       (7)
+#endif
 #define CFG_SCAN_SSID_MAX_NUM                   (4)
 #define CFG_SCAN_SSID_MATCH_MAX_NUM             (16)
 
@@ -553,6 +591,7 @@
 #define CFG_SUPPORT_HOTSPOT_OPTIMIZATION        0
 #define CFG_HOTSPOT_OPTIMIZATION_BEACON_INTERVAL 300
 #define CFG_HOTSPOT_OPTIMIZATION_DTIM           1
+
 #define CFG_AUTO_CHANNEL_SEL_SUPPORT            1
 
 /*------------------------------------------------------------------------------
@@ -661,6 +700,7 @@
 #define CFG_SUPPORT_802_11K         0
 #define CFG_SUPPORT_802_11V                    0	/* Support 802.11v Wireless Network Management */
 #define CFG_SUPPORT_802_11V_TIMING_MEASUREMENT 0
+#define CFG_SUPPORT_OKC							1
 #if (CFG_SUPPORT_802_11V_TIMING_MEASUREMENT == 1) && (CFG_SUPPORT_802_11V == 0)
 #error "CFG_SUPPORT_802_11V should be 1 once CFG_SUPPORT_802_11V_TIMING_MEASUREMENT equals to 1"
 #endif
@@ -748,13 +788,17 @@
 #define CFG_BATCH_MAX_MSCAN                 4
 
 /*------------------------------------------------------------------------------
- * Flags of G-Scan SUPPORT and P-SCN support
+ * Flags of G-Scan SUPPORT and P-SCN SUPPORT, GSCN is one type of PSCN
  *------------------------------------------------------------------------------
  */
 
-#define CFG_SUPPORT_GSCN   0
+#define CFG_SUPPORT_SCN_PSCN	0
 
-#define CFG_SUPPORT_SCN_PSCN   CFG_SUPPORT_GSCN
+#if CFG_SUPPORT_SCN_PSCN
+#define CFG_SUPPORT_GSCN	0	/* GSCN can be disabled here */
+#else
+#define CFG_SUPPORT_GSCN	0
+#endif
 
 /*------------------------------------------------------------------------------
  * Flags of Sniffer SUPPORT
@@ -763,6 +807,12 @@
 #define CFG_SUPPORT_SNIFFER                 1
 
 #define CFG_SUPPORT_DETECT_SECURITY_MODE_CHANGE 1
+
+/*------------------------------------------------------------------------------
+ * Flags of Drop Packet Replay SUPPORT
+ *------------------------------------------------------------------------------
+ */
+#define CFG_SUPPORT_REPLAY_DETECTION		1
 
 /*******************************************************************************
 *                             D A T A   T Y P E S

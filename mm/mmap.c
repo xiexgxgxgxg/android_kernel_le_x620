@@ -65,6 +65,14 @@ static void unmap_region(struct mm_struct *mm,
 		struct vm_area_struct *vma, struct vm_area_struct *prev,
 		unsigned long start, unsigned long end);
 
+const int mmap_rnd_bits_min = 18;
+const int mmap_rnd_bits_max = 24;
+int mmap_rnd_bits __read_mostly = 18;
+
+const int mmap_rnd_compat_bits_min = 11;
+const int mmap_rnd_compat_bits_max = 16;
+int mmap_rnd_compat_bits __read_mostly = 16;
+
 /* description of effects of mapping type and prot in current implementation.
  * this is due to the limited x86 page protection hardware.  The expected
  * behavior is in parens:

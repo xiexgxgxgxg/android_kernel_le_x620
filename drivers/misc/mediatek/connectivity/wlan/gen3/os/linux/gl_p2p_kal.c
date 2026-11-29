@@ -1,4 +1,18 @@
 /*
+* Copyright (C) 2016 MediaTek Inc.
+*
+* This program is free software: you can redistribute it and/or modify it under the terms of the
+* GNU General Public License version 2 as published by the Free Software Foundation.
+*
+* This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+* without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+* See the GNU General Public License for more details.
+*
+* You should have received a copy of the GNU General Public License along with this program.
+* If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/*
 ** Id: @(#) gl_p2p_cfg80211.c@@
 */
 
@@ -958,7 +972,7 @@ VOID kalP2PIndicateMgmtTxStatus(IN P_GLUE_INFO_T prGlueInfo, IN P_MSDU_INFO_T pr
 
 	do {
 		if ((prGlueInfo == NULL) || (prMsduInfo == NULL)) {
-			DBGLOG(P2P, WARN, "Unexpected pointer PARAM. 0x%lx, 0x%lx.\n", prGlueInfo, prMsduInfo);
+			DBGLOG(P2P, WARN, "Unexpected pointer PARAM. 0x%p, 0x%p.\n", prGlueInfo, prMsduInfo);
 			ASSERT(FALSE);
 			break;
 		}
@@ -1055,8 +1069,7 @@ VOID
 kalP2PGCIndicateConnectionStatus(IN P_GLUE_INFO_T prGlueInfo,
 				 IN UINT_8 ucRoleIndex,
 				 IN P_P2P_CONNECTION_REQ_INFO_T prP2pConnInfo,
-				 IN PUINT_8 pucRxIEBuf, IN UINT_16 u2RxIELen, IN UINT_16 u2StatusReason,
-				 IN WLAN_STATUS eStatus)
+				 IN PUINT_8 pucRxIEBuf, IN UINT_16 u2RxIELen, IN UINT_16 u2StatusReason)
 {
 	P_GL_P2P_INFO_T prGlueP2pInfo = (P_GL_P2P_INFO_T) NULL;
 
@@ -1083,9 +1096,9 @@ kalP2PGCIndicateConnectionStatus(IN P_GLUE_INFO_T prGlueInfo,
 		} else {
 			/* Disconnect, what if u2StatusReason == 0? */
 			cfg80211_disconnected(prGlueP2pInfo->aprRoleHandler[ucRoleIndex],
-						/* struct net_device * dev, */
-					      u2StatusReason, pucRxIEBuf, u2RxIELen,
-					      eStatus == WLAN_STATUS_MEDIA_DISCONNECT_LOCALLY, GFP_KERNEL);
+				0, NULL, 0, false, GFP_KERNEL);
+
+
 		}
 
 	} while (FALSE);
@@ -1166,12 +1179,14 @@ BOOLEAN kalP2pFuncGetChannelType(IN ENUM_CHNL_EXT_T rChnlSco, OUT enum nl80211_c
 struct ieee80211_channel *kalP2pFuncGetChannelEntry(IN P_GL_P2P_INFO_T prP2pInfo, IN P_RF_CHANNEL_INFO_T prChannelInfo)
 {
 	struct ieee80211_channel *prTargetChannelEntry = (struct ieee80211_channel *)NULL;
+	struct wiphy *wiphy = (struct wiphy *)NULL;
 	UINT_32 u4TblSize = 0, u4Idx = 0;
-	struct wiphy *wiphy = prP2pInfo->prWdev->wiphy;
 
 	do {
-		if ((prP2pInfo == NULL) || (prChannelInfo == NULL))
+		if ((prP2pInfo == NULL) || (prP2pInfo->prWdev == NULL) || (prChannelInfo == NULL))
 			break;
+
+		wiphy = prP2pInfo->prWdev->wiphy;
 
 		switch (prChannelInfo->eBand) {
 		case BAND_2G4:
@@ -1179,6 +1194,12 @@ struct ieee80211_channel *kalP2pFuncGetChannelEntry(IN P_GL_P2P_INFO_T prP2pInfo
 			u4TblSize = wiphy->bands[IEEE80211_BAND_2GHZ]->n_channels;
 			break;
 		case BAND_5G:
+#ifdef CONFIG_MTK_TC1_FEATURE
+			if (wiphy->bands[IEEE80211_BAND_5GHZ] == NULL) {
+				DBGLOG(P2P, ERROR, "NULL Bands!\n");
+				break;
+			}
+#endif
 			prTargetChannelEntry = wiphy->bands[IEEE80211_BAND_5GHZ]->channels;
 			u4TblSize = wiphy->bands[IEEE80211_BAND_5GHZ]->n_channels;
 			break;

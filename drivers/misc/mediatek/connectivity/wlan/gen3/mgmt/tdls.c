@@ -1,18 +1,24 @@
 /*
+* Copyright (C) 2016 MediaTek Inc.
+*
+* This program is free software: you can redistribute it and/or modify it under the terms of the
+* GNU General Public License version 2 as published by the Free Software Foundation.
+*
+* This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+* without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+* See the GNU General Public License for more details.
+*
+* You should have received a copy of the GNU General Public License along with this program.
+* If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/*
 ** Id: tdls.c#1
 */
 
 /*! \file tdls.c
     \brief This file includes IEEE802.11z TDLS support.
 */
-
-/*
-** Log: tdls.c
- *
- * 11 13 2013 vend_samp.lin
- * NULL
- * Initial version.
- */
 
 /*******************************************************************************
  *						C O M P I L E R	 F L A G S
@@ -1317,16 +1323,10 @@ TdlsDataFrameSend_DISCOVERY_REQ(ADAPTER_T *prAdapter,
 		break;
 
 	case TDLS_FRM_ACTION_TEARDOWN:
-		if (prStaRec != NULL) {
-			if (prStaRec->flgTdlsIsInitiator == TRUE) {
-				/* we are initiator */
-				pucInitiator = prBssInfo->aucOwnMacAddr;
-				pucResponder = pPeerMac;
-			} else {
-				/* peer is initiator */
-				pucInitiator = pPeerMac;
-				pucResponder = prBssInfo->aucOwnMacAddr;
-			}
+		if (prStaRec->flgTdlsIsInitiator == TRUE) {
+			/* we are initiator */
+			pucInitiator = prBssInfo->aucOwnMacAddr;
+			pucResponder = pPeerMac;
 		} else {
 			/* peer is initiator */
 			pucInitiator = pPeerMac;
@@ -1600,16 +1600,10 @@ TdlsDataFrameSend_DISCOVERY_RSP(ADAPTER_T *prAdapter,
 		break;
 
 	case TDLS_FRM_ACTION_TEARDOWN:
-		if (prStaRec != NULL) {
-			if (prStaRec->flgTdlsIsInitiator == TRUE) {
-				/* we are initiator */
-				pucInitiator = prBssInfo->aucOwnMacAddr;
-				pucResponder = pPeerMac;
-			} else {
-				/* peer is initiator */
-				pucInitiator = pPeerMac;
-				pucResponder = prBssInfo->aucOwnMacAddr;
-			}
+		if (prStaRec->flgTdlsIsInitiator == TRUE) {
+			/* we are initiator */
+			pucInitiator = prBssInfo->aucOwnMacAddr;
+			pucResponder = pPeerMac;
 		} else {
 			/* peer is initiator */
 			pucInitiator = pPeerMac;
@@ -1704,19 +1698,22 @@ TdlsDataFrameSend_DISCOVERY_RSP(ADAPTER_T *prAdapter,
 		LR_TDLS_FME_FIELD_FILL(AppendIeLen);
 	}
 
-	prMsduInfoMgmt->ucPacketType = TX_PACKET_TYPE_MGMT;
-	prMsduInfoMgmt->ucStaRecIndex = prBssInfo->prStaRecOfAP->ucIndex;
-	prMsduInfoMgmt->ucBssIndex = prBssInfo->ucBssIndex;
-	prMsduInfoMgmt->ucMacHeaderLength = WLAN_MAC_MGMT_HEADER_LEN;
-	prMsduInfoMgmt->fgIs802_1x = FALSE;
-	prMsduInfoMgmt->fgIs802_11 = TRUE;
-	prMsduInfoMgmt->u2FrameLength = u4PktLen;
-	prMsduInfoMgmt->ucTxSeqNum = nicIncreaseTxSeqNum(prAdapter);
-	prMsduInfoMgmt->pfTxDoneHandler = NULL;
+	if (ucActionCode == TDLS_FRM_ACTION_DISCOVERY_RSP) {
+		prMsduInfoMgmt->ucPacketType = TX_PACKET_TYPE_MGMT;
+		prMsduInfoMgmt->ucStaRecIndex = prBssInfo->prStaRecOfAP->ucIndex;
+		prMsduInfoMgmt->ucBssIndex = prBssInfo->ucBssIndex;
+		prMsduInfoMgmt->ucMacHeaderLength = WLAN_MAC_MGMT_HEADER_LEN;
+		prMsduInfoMgmt->fgIs802_1x = FALSE;
+		prMsduInfoMgmt->fgIs802_11 = TRUE;
+		prMsduInfoMgmt->u2FrameLength = u4PktLen;
+		prMsduInfoMgmt->ucTxSeqNum = nicIncreaseTxSeqNum(prAdapter);
+		prMsduInfoMgmt->pfTxDoneHandler = NULL;
 
-	/* Send them to HW queue */
-	nicTxEnqueueMsdu(prAdapter, prMsduInfoMgmt);
-
+		/* Send them to HW queue */
+		nicTxEnqueueMsdu(prAdapter, prMsduInfoMgmt);
+	}
+	if (prMsduInfo)
+		kalPacketFree(prGlueInfo, prMsduInfo);
 	return TDLS_STATUS_SUCCESS;
 }
 
@@ -1967,9 +1964,9 @@ VOID TdlsBssExtCapParse(P_STA_RECORD_T prStaRec, P_UINT_8 pucIE)
 	pucIeExtCap = pucIE + 2;
 	pucIeExtCap += 4;	/* shift to the byte we care about */
 
-	if ((*pucIeExtCap) && BIT(38 - 32))
+	if ((*pucIeExtCap) & BIT(38-32))
 		prStaRec->fgTdlsIsProhibited = TRUE;
-	if ((*pucIeExtCap) && BIT(39 - 32))
+	if ((*pucIeExtCap) & BIT(39-32))
 		prStaRec->fgTdlsIsChSwProhibited = TRUE;
 
 }

@@ -37,7 +37,6 @@
 #include "mtkfb_info.h"
 #include <linux/bug.h>
 /* #include <linux/earlysuspend.h> */
-/* #include <linux/rtpm_prio.h> */
 /* #include "disp_assert_layer.h" */
 /* #include <linux/xlog.h> */
 /* #include <linux/leds-mt65xx.h> */
@@ -131,10 +130,12 @@ static int mtkfb_setcolreg(u_int regno, u_int red, u_int green,
 
 	/* NOT_REFERENCED(transp); */
 	bpp = info->var.bits_per_pixel;
-	m = 1 << bpp;
-	if (regno >= m) {
-		r = -EINVAL;
-		goto exit;
+	if (bpp < 32) {
+		m = 1 << bpp;
+		if (regno >= m) {
+			r = -EINVAL;
+			goto exit;
+		}
 	}
 
 	switch (bpp) {

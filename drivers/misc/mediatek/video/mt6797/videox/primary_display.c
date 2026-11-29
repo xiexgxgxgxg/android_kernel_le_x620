@@ -18,7 +18,6 @@
 #include <linux/wait.h>
 #include <linux/kthread.h>
 #include <linux/mutex.h>
-#include <linux/rtpm_prio.h>
 #include <linux/types.h>
 #include <linux/ktime.h>
 #include <linux/of.h>
@@ -132,6 +131,7 @@ static struct task_struct *primary_display_switch_dst_mode_task;
 static struct task_struct *present_fence_release_worker_task;
 static struct task_struct *primary_path_aal_task;
 static struct task_struct *primary_delay_trigger_task;
+static struct task_struct *primary_od_trigger_task;
 static struct task_struct *decouple_update_rdma_config_thread;
 static struct task_struct *decouple_trigger_thread;
 static struct task_struct *init_decouple_buffer_thread;
@@ -167,6 +167,7 @@ static int dvfs_last_ovl_req = HRT_LEVEL_LOW;
 
 /* delayed trigger */
 static atomic_t delayed_trigger_kick = ATOMIC_INIT(0);
+static atomic_t od_trigger_kick = ATOMIC_INIT(0);
 
 typedef struct {
 	DISP_POWER_STATE state;
@@ -208,9 +209,19 @@ typedef struct {
 
 	int is_primary_sec;
 	int primary_display_scenario;
+#ifdef CONFIG_MTK_DISPLAY_120HZ_SUPPORT
+	int request_fps;
+#endif
 } display_primary_path_context;
 
 #define pgc	_get_context()
+
+unsigned int round_corner_offset_enable;
+#ifdef CONFIG_MTK_ROUND_CORNER_SUPPORT
+static int
+primary_display_get_round_corner_mva(unsigned int *tp_mva, unsigned int *bt_mva,
+				     unsigned int *pitch, unsigned int *height);
+#endif
 
 static int smart_ovl_try_switch_mode_nolock(void);
 
@@ -564,7 +575,7 @@ static int _fps_ctx_reset(struct fps_ctx_t *fps_ctx, int reserve_num)
 
 	if (reserve_num >= FPS_ARRAY_SZ) {
 		pr_err("%s error to reset, reserve=%d\n", __func__, reserve_num);
-		BUG();
+		WARN(1, "%s: error to reset, reserve=%d\n", __func__, reserve_num);
 	}
 	for (i = reserve_num; i < FPS_ARRAY_SZ; i++)
 		fps_ctx->array[i] = 0;
@@ -1584,11 +1595,27 @@ static int _DL_switch_to_DC_fast(void)
 		DISPERR("%s, dc buffer does not exist\n", __func__);
 		return -1;
 	}
+
+	MMProfileLogEx(ddp_mmp_get_events()->primary_switch_mode, MMProfileFlagPulse, 0, 0);
+
 	wdma_config.dstAddress = mva;
 	wdma_config.security = DISP_NORMAL_BUFFER;
 
 	/* 1.save a temp frame to intermediate buffer */
 	directlink_path_add_memory(&wdma_config, DISP_MODULE_OVL0);
+
+	/*
+	 * Update wdma_config to mem_config in case that trigger in DC
+	 * mode, like Smart_OVL.
+	 */
+	mem_config.addr = wdma_config.dstAddress;
+	mem_config.fmt = wdma_config.outputFormat;
+	mem_config.pitch = wdma_config.dstPitch;
+	mem_config.security = DISP_NORMAL_BUFFER;
+	mem_config.buff_idx = -1;
+	mem_config.interface_idx = -1;
+	MMProfileLogEx(ddp_mmp_get_events()->primary_wdma_config, MMProfileFlagPulse,
+		       pgc->dc_buf_id, mva);
 
 	MMProfileLogEx(ddp_mmp_get_events()->primary_switch_mode, MMProfileFlagPulse, 1, 0);
 
@@ -2500,6 +2527,19 @@ static int _disp_primary_path_check_trigger_delay_33ms(void *data)
 	return 0;
 }
 
+static int _disp_primary_path_check_trigger_od(void *data)
+{
+	dpmgr_enable_event(pgc->dpmgr_handle, DISP_PATH_EVENT_OD_TRIGGER);
+	while (1) {
+		dpmgr_wait_event(pgc->dpmgr_handle, DISP_PATH_EVENT_OD_TRIGGER);
+		atomic_set(&od_trigger_kick, 1);
+		if (kthread_should_stop())
+			break;
+	}
+
+	return 0;
+}
+
 unsigned int cmdqDdpClockOn(uint64_t engineFlag)
 {
 	return 0;
@@ -2853,7 +2893,7 @@ static void decouple_mirror_irq_callback(DISP_MODULE_ENUM module, unsigned int r
 
 static int decouple_mirror_update_rdma_config_thread(void *data)
 {
-	struct sched_param param = {.sched_priority = RTPM_PRIO_SCRN_UPDATE };
+	struct sched_param param = {.sched_priority = 94 };
 
 	sched_setscheduler(current, SCHED_RR, &param);
 
@@ -2944,7 +2984,7 @@ static void primary_display_frame_update_irq_callback(DISP_MODULE_ENUM module, u
 
 static int primary_display_frame_update_kthread(void *data)
 {
-	struct sched_param param = {.sched_priority = RTPM_PRIO_SCRN_UPDATE };
+	struct sched_param param = {.sched_priority = 94 };
 
 	sched_setscheduler(current, SCHED_RR, &param);
 	for (;;) {
@@ -2965,7 +3005,7 @@ static int primary_display_frame_update_kthread(void *data)
 
 static int _present_fence_release_worker_thread(void *data)
 {
-	struct sched_param param = {.sched_priority = RTPM_PRIO_FB_THREAD };
+	struct sched_param param = {.sched_priority = 87 };
 
 	sched_setscheduler(current, SCHED_RR, &param);
 
@@ -3008,6 +3048,11 @@ static int _present_fence_release_worker_thread(void *data)
 		MMProfileLogEx(ddp_mmp_get_events()->present_fence_release, MMProfileFlagPulse,
 			       gPresentFenceIndex, fence_increment);
 		_primary_path_unlock(__func__);
+
+		if (atomic_read(&od_trigger_kick)) {
+			atomic_set(&od_trigger_kick, 0);
+			__primary_check_trigger();
+		}
 	}
 
 	return 0;
@@ -3279,7 +3324,8 @@ int primary_display_init(char *lcm_name, unsigned int lcm_fps, int is_lcm_inited
 			dpmgr_path_trigger(pgc->dpmgr_handle, NULL, 0);
 	}
 
-	set_enterulps(0);
+	if (disp_helper_get_option(DISP_OPT_MET_LOG))
+		set_enterulps(0);
 
 	primary_display_check_recovery_init();
 
@@ -3311,6 +3357,12 @@ int primary_display_init(char *lcm_name, unsigned int lcm_fps, int is_lcm_inited
 		primary_delay_trigger_task =
 		    kthread_create(_disp_primary_path_check_trigger_delay_33ms, NULL, "disp_delay_trigger");
 		wake_up_process(primary_delay_trigger_task);
+	}
+
+	if (disp_helper_get_stage() == DISP_HELPER_STAGE_NORMAL) {
+		primary_od_trigger_task =
+		    kthread_create(_disp_primary_path_check_trigger_od, NULL, "disp_od_trigger");
+		wake_up_process(primary_od_trigger_task);
 	}
 
 	if (disp_helper_get_option(DISP_OPT_PRESENT_FENCE)) {
@@ -3354,13 +3406,12 @@ int primary_display_init(char *lcm_name, unsigned int lcm_fps, int is_lcm_inited
 
 	pgc->lcm_fps = lcm_fps;
 	pgc->lcm_refresh_rate = 60;
+
+	pgc->state = DISP_ALIVE;
+
 	/* keep lowpower init after setting lcm_fps */
 	primary_display_lowpower_init();
 
-	if (disp_helper_get_option(DISP_OPT_PARTIAL_UPDATE))
-		disp_partial_check_support(pgc->plcm);
-
-	pgc->state = DISP_ALIVE;
 #ifdef CONFIG_TRUSTONIC_TRUSTED_UI
 	disp_switch_data.name = "disp";
 	disp_switch_data.index = 0;
@@ -3395,12 +3446,20 @@ static void _primary_protect_mode_switch(void)
 		DISPCHECK("display warning:switch mode when hwc config\n");
 }
 
+static int request_lcm_refresh_rate_change(int fps);
 int primary_display_set_lcm_refresh_rate(int fps)
 {
 	int ret = 0;
 
 	DISPCHECK("set lcm fps(%d)\n", fps);
 	_primary_protect_mode_switch();
+
+#ifdef CONFIG_MTK_DISPLAY_120HZ_SUPPORT
+	/* Switch back to cmd mode */
+	if (fps == 60 && primary_display_is_video_mode())
+		primary_display_switch_dst_mode(0);
+#endif
+
 	_primary_path_lock(__func__);
 	if (pgc->state == DISP_SLEPT) {
 		_primary_path_unlock(__func__);
@@ -3410,7 +3469,16 @@ int primary_display_set_lcm_refresh_rate(int fps)
 
 	/* TODO: Should skip while MHL connected */
 
-	ret = _display_set_lcm_refresh_rate(fps);
+	/*
+	Do not change to 120HZ here due to the last 60HZ frame update request, which ovl
+	layers has been dispatched by HRT cacualtion with 60HZ, has not been executed yet.
+	If the 60HZ frame request executed in 120HZ mode, the HRT may out of bound.
+	Switch to 120HZ mode when the first 120 frame update request coming.
+	*/
+	if (fps == 120)
+		ret = request_lcm_refresh_rate_change(fps);
+	else
+		ret = _display_set_lcm_refresh_rate(fps);
 	_primary_path_unlock(__func__);
 	return ret;
 }
@@ -3434,12 +3502,59 @@ static void _display_set_refresh_rate_post_proc(int fps)
 	if (fps == 60) {
 		/* TODO: switch path after adjusting fps */
 		od_need_start = 0;
+		spm_enable_sodi(1);
 	} else if (fps == 120) {
 		if (!od_by_pass)
 			od_need_start = 1;
+		spm_enable_sodi(0);
 	}
 }
 #endif
+
+static int request_lcm_refresh_rate_change(int fps)
+{
+#ifdef CONFIG_MTK_DISPLAY_120HZ_SUPPORT
+	static cmdqRecHandle cmdq_handle, cmdq_pre_handle;
+	int ret;
+
+	if (pgc->state == DISP_SLEPT) {
+		DISPCHECK("Sleep State set lcm rate\n");
+		return -EPERM;
+	}
+
+	if (primary_display_get_lcm_max_refresh_rate() <= 60) {
+		DISPCHECK("not support set lcm rate!!\n");
+		return -EPERM;
+	}
+
+	if (fps == pgc->lcm_refresh_rate) {
+		pgc->request_fps = 0;
+		return 0;
+	}
+
+	if (cmdq_handle == NULL) {
+		ret = cmdqRecCreate(CMDQ_SCENARIO_PRIMARY_DISP, &cmdq_handle);
+		if (ret != 0) {
+			DISPCHECK("fail to create primary cmdq handle for adjust fps\n");
+			return -EINVAL;
+		}
+	}
+	if (cmdq_pre_handle == NULL) {
+		ret = cmdqRecCreate(CMDQ_SCENARIO_PRIMARY_MEMOUT, &cmdq_pre_handle);
+		if (ret != 0) {
+			DISPCHECK("fail to create memout cmdq handle for adjust fps\n");
+			cmdqRecDestroy(cmdq_handle);
+			cmdq_handle = NULL;
+			return -EINVAL;
+		}
+	}
+	primary_display_idlemgr_kick(__func__, 0);
+
+	pgc->request_fps = fps;
+	pgc->lcm_refresh_rate = fps;
+#endif
+	return 0;
+}
 
 int _display_set_lcm_refresh_rate(int fps)
 {
@@ -3451,22 +3566,29 @@ int _display_set_lcm_refresh_rate(int fps)
 
 	if (pgc->state == DISP_SLEPT) {
 		DISPCHECK("Sleep State set lcm rate\n");
-		return -1;
+		return -EPERM;
 	}
 
 	if (primary_display_get_lcm_max_refresh_rate() <= 60) {
 		DISPCHECK("not support set lcm rate!!\n");
-		return 0;
+		return -EPERM;
 	}
 
-	if (fps == pgc->lcm_refresh_rate)
+	if (fps == pgc->lcm_refresh_rate && pgc->request_fps == 0)
 		return 0;
+
+	if (fps == 60 && pgc->request_fps == 120) {
+		pgc->lcm_refresh_rate = fps;
+		pgc->request_fps = 0;
+		DISPCHECK("LCM refresh rate is 60fps already\n");
+		return 0;
+	}
 
 	if (cmdq_handle == NULL) {
 		ret = cmdqRecCreate(CMDQ_SCENARIO_PRIMARY_DISP, &cmdq_handle);
 		if (ret != 0) {
 			DISPCHECK("fail to create primary cmdq handle for adjust fps\n");
-			return -1;
+			return -EINVAL;
 		}
 	}
 	if (cmdq_pre_handle == NULL) {
@@ -3475,13 +3597,14 @@ int _display_set_lcm_refresh_rate(int fps)
 			DISPCHECK("fail to create memout cmdq handle for adjust fps\n");
 			cmdqRecDestroy(cmdq_handle);
 			cmdq_handle = NULL;
-			return -1;
+			return -EINVAL;
 		}
 	}
 	primary_display_idlemgr_kick(__func__, 0);
 
 	/* don't move ,switch need this part*/
 	pgc->lcm_refresh_rate = fps;
+	pgc->request_fps = 0;
 	DISPCHECK("[refresh_rate]:fps(%d)\n", fps);
 
 	MMProfileLogEx(ddp_mmp_get_events()->primary_switch_fps, MMProfileFlagStart, fps, 0);
@@ -3721,6 +3844,11 @@ int primary_display_suspend(void)
 	if (disp_helper_get_option(DISP_OPT_SWITCH_DST_MODE))
 		primary_display_switch_dst_mode(primary_display_def_dst_mode);
 
+#ifdef CONFIG_MTK_DISPLAY_120HZ_SUPPORT
+	/* Switch back to cmd mode */
+	if (primary_display_is_video_mode())
+		primary_display_switch_dst_mode(0);
+#endif
 	_primary_path_switch_dst_lock();
 	disp_sw_mutex_lock(&(pgc->capture_lock));
 	_primary_path_lock(__func__);
@@ -3815,7 +3943,8 @@ int primary_display_suspend(void)
 
 	DISPDBG("[POWER]dpmanager path power off[begin]\n");
 	dpmgr_path_power_off(pgc->dpmgr_handle, CMDQ_DISABLE);
-	set_enterulps(1);
+	if (disp_helper_get_option(DISP_OPT_MET_LOG))
+		set_enterulps(1);
 
 	DISPCHECK("[POWER]dpmanager path power off[end]\n");
 	MMProfileLogEx(ddp_mmp_get_events()->primary_suspend, MMProfileFlagPulse, 0, 8);
@@ -3832,6 +3961,10 @@ done:
 	primary_trigger_cnt = 0;
 	MMProfileLogEx(ddp_mmp_get_events()->primary_suspend, MMProfileFlagEnd, 0, 0);
 	DISPCHECK("primary_display_suspend end\n");
+
+	/* set MMDVFS to low gear, prevent keep low_low gear after suspend */
+	_request_dvfs_perf(HRT_LEVEL_LOW);
+
 	return ret;
 }
 
@@ -3884,7 +4017,8 @@ int primary_display_resume(void)
 
 	DISPDBG("dpmanager path power on[begin]\n");
 	dpmgr_path_power_on(pgc->dpmgr_handle, CMDQ_DISABLE);
-	set_enterulps(0);
+	if (disp_helper_get_option(DISP_OPT_MET_LOG))
+		set_enterulps(0);
 
 	DISPCHECK("dpmanager path power on[end]\n");
 	DISPCHECK("dpmanager path reset[begin]\n");
@@ -4074,12 +4208,13 @@ int primary_display_resume(void)
 		}
 	}
 
+done:
+	primary_set_state(DISP_ALIVE);
+
 	/* need enter share sram for resume */
 	if (disp_helper_get_option(DISP_OPT_SHARE_SRAM))
 		enter_share_sram(CMDQ_SYNC_RESOURCE_WROT1);
 
-done:
-	primary_set_state(DISP_ALIVE);
 #ifdef CONFIG_TRUSTONIC_TRUSTED_UI
 	switch_set_state(&disp_switch_data, DISP_ALIVE);
 #endif
@@ -4108,6 +4243,12 @@ int primary_display_ipoh_restore(void)
 		}
 	}
 	DISPMSG("primary_display_ipoh_restore Out\n");
+	return 0;
+}
+
+int primary_display_ipoh_recover(void)
+{
+	DISPMSG("%s\n", __func__);
 	return 0;
 }
 
@@ -4274,7 +4415,7 @@ int primary_display_trigger(int blocking, void *callback, int need_merge)
 /* decouple_trigger thread->trigger mirror->decouple_update_rdma_config_thread */
 static int decouple_trigger_worker_thread(void *data)
 {
-	struct sched_param param = {.sched_priority = RTPM_PRIO_SCRN_UPDATE };
+	struct sched_param param = {.sched_priority = 94 };
 
 	sched_setscheduler(current, SCHED_RR, &param);
 
@@ -4535,11 +4676,6 @@ static int can_bypass_ovl(disp_ddp_path_config *data_config, int *bypass_layer_i
 	 * if (size < output_valid_thres) RDMA will hang !!*/
 	h = data_config->ovl_config[*bypass_layer_id].dst_h;
 	w = data_config->ovl_config[*bypass_layer_id].dst_w;
-
-	/* RDMA must use even width */
-	if (w & 0x1)
-		return 0;
-
 	if (w * h <= 512 * 16 / 2)
 		return 0;
 
@@ -4586,6 +4722,145 @@ static int evaluate_bandwidth_save(disp_ddp_path_config *cfg, int *ori, int *act
 	DISPDBG("frame partial save:%d, %d, %%%d\n", pixel, partial_pixel, save);
 	return 0;
 }
+
+#ifdef CONFIG_MTK_ROUND_CORNER_SUPPORT
+int primary_display_get_corner_pattern_width(void)
+{
+	if (pgc->plcm == NULL) {
+		DISPERR("lcm handle is null\n");
+		return 0;
+	}
+
+	if (pgc->plcm->params)
+		return pgc->plcm->params->corner_pattern_width;
+
+	DISPERR("lcm_params is null!\n");
+	return 0;
+}
+
+int primary_display_get_corner_pattern_height(void)
+{
+	if (pgc->plcm == NULL) {
+		DISPERR("lcm handle is null\n");
+		return 0;
+	}
+
+	if (pgc->plcm->params)
+		return pgc->plcm->params->corner_pattern_height;
+
+	DISPERR("lcm_params is null!\n");
+	return 0;
+}
+
+static int
+primary_display_get_round_corner_mva(unsigned int *tp_mva, unsigned int *bt_mva,
+				     unsigned int *pitch, unsigned int *height)
+{
+	unsigned int ret = -1;
+	unsigned int Bpp = 4;
+	unsigned int corner_size = 0;
+	unsigned int dal_buf_size = DAL_GetLayerSize();
+	unsigned int frame_buf_size = DISP_GetFBRamSize();
+	unsigned int vram_buf_size = mtkfb_get_fb_size();
+	unsigned long frame_buf_mva =
+				primary_display_get_frame_buffer_mva_address();
+
+	if (vram_buf_size > dal_buf_size + frame_buf_size) {
+		*height = primary_display_get_corner_pattern_height();
+		*pitch = primary_display_get_width();
+		corner_size = (*pitch) * (*height) * Bpp;
+
+		*tp_mva = frame_buf_mva + vram_buf_size - 2 * corner_size;
+		*bt_mva = *tp_mva + corner_size;
+		ret = 0;
+		DISPMSG("corner_sz:%u,tp_mva:0x%08x,bt_mva:0x%08x\n",
+			corner_size, *tp_mva, *bt_mva);
+	} else {
+		DISPERR("vram_buf may not contain corner size!\n");
+	}
+	return ret;
+}
+
+void primary_display_add_round_corner_layers(disp_ddp_path_config *pconfig)
+{
+	static bool init_corner;
+	static unsigned int pitch, h;
+	static unsigned int bottom_mva, top_mva;
+
+	unsigned int layer = primary_display_get_option("ROUND_CORNER");
+	OVL_CONFIG_STRUCT *oc = NULL;
+	unsigned int offset = round_corner_offset_enable ? 100 : 0;
+	int ret = 0;
+
+	if (unlikely(init_corner == false)) {
+		ret = primary_display_get_round_corner_mva(&top_mva, &bottom_mva,
+							   &pitch, &h);
+		init_corner = true;
+	}
+	if (ret || h == 0 || h > (primary_display_get_height() >> 1)) {
+		DISPERR("round corner init fail: ret:%d, h:%u\n", ret, h);
+		return;
+	}
+
+	/* top round corner */
+	oc = &pconfig->ovl_config[layer];
+	oc->layer = layer;
+	oc->isDirty = 1;
+	oc->buff_idx = -1;
+	oc->layer_en = 1;
+	oc->fmt = UFMT_RGBA8888;
+	oc->addr = (unsigned long)top_mva;
+	oc->const_bld = 0;
+	oc->src_x = 0;
+	oc->src_y = 0;
+	oc->src_w = pitch;
+	oc->src_h = h;
+	oc->src_pitch = pitch * ufmt_get_Bpp(oc->fmt);
+	oc->dst_x = 0;
+	oc->dst_y = offset;
+	oc->dst_w = pitch;
+	oc->dst_h = h;
+	oc->aen = 1;
+	oc->sur_aen = 0;
+	oc->alpha = 255;
+	oc->keyEn = 0;
+	oc->key = 0;
+	oc->src_alpha = 0;
+	oc->dst_alpha = 0;
+	oc->source = OVL_LAYER_SOURCE_MEM;
+	oc->security = 0;
+	oc->yuv_range = 0;
+
+	/* bottom round corner */
+	oc = &pconfig->ovl_config[layer + 1];
+	oc->layer = layer + 1;
+	oc->isDirty = 1;
+	oc->buff_idx = -1;
+	oc->layer_en = 1;
+	oc->fmt = UFMT_RGBA8888;
+	oc->addr = (unsigned long)bottom_mva;
+	oc->const_bld = 0;
+	oc->src_x = 0;
+	oc->src_y = 0;
+	oc->src_w = pitch;
+	oc->src_h = h;
+	oc->src_pitch = pitch * ufmt_get_Bpp(oc->fmt);
+	oc->dst_x = 0;
+	oc->dst_y = primary_display_get_height() - h - offset;
+	oc->dst_w = pitch;
+	oc->dst_h = h;
+	oc->aen = 1;
+	oc->sur_aen = 0;
+	oc->alpha = 255;
+	oc->keyEn = 0;
+	oc->key = 0;
+	oc->src_alpha = 0;
+	oc->dst_alpha = 0;
+	oc->source = OVL_LAYER_SOURCE_MEM;
+	oc->security = 0;
+	oc->yuv_range = 0;
+}
+#endif
 
 static int _config_ovl_input(struct disp_frame_cfg_t *cfg,
 			     disp_path_handle disp_handle, cmdqRecHandle cmdq_handle)
@@ -4643,7 +4918,11 @@ static int _config_ovl_input(struct disp_frame_cfg_t *cfg,
 
 		data_config->ovl_layer_dirty |= (1 << i);
 	}
+#ifdef CONFIG_MTK_DISPLAY_120HZ_SUPPORT
+	hrt_level = HRT_LEVEL(cfg->overlap_layer_num);
+#else
 	hrt_level = cfg->overlap_layer_num;
+#endif
 	data_config->overlap_layer_num = hrt_level;
 
 	if ((hrt_level > HRT_LEVEL_HIGH) ||
@@ -4767,6 +5046,10 @@ static int _config_ovl_input(struct disp_frame_cfg_t *cfg,
 			}
 		}
 	}
+
+#ifdef CONFIG_MTK_ROUND_CORNER_SUPPORT
+	primary_display_add_round_corner_layers(data_config);
+#endif
 
 	ret = dpmgr_path_config(disp_handle, data_config, cmdq_handle);
 
@@ -4899,7 +5182,7 @@ int primary_display_config_input_multiple(disp_session_input_config *session_inp
 	frame_cfg->session_id = session_input->session_id;
 	frame_cfg->setter = session_input->setter;
 	frame_cfg->input_layer_num = session_input->config_layer_num;
-	frame_cfg->overlap_layer_num = 4;
+	frame_cfg->overlap_layer_num = HRT_LEVEL_HIGH;
 	memcpy(frame_cfg->input_cfg, session_input->config, sizeof(frame_cfg->input_cfg));
 
 	_primary_path_lock(__func__);
@@ -4929,6 +5212,11 @@ int primary_display_frame_cfg(struct disp_frame_cfg_t *cfg)
 	}
 
 	_primary_path_lock(__func__);
+
+#ifdef CONFIG_MTK_DISPLAY_120HZ_SUPPORT
+	if (pgc->request_fps && HRT_FPS(cfg->overlap_layer_num) == 120)
+		_display_set_lcm_refresh_rate(pgc->request_fps);
+#endif
 
 	/* set input */
 	dprec_start(input_event, cfg->overlap_layer_num, cfg->input_layer_num);
@@ -4968,15 +5256,15 @@ int primary_display_user_cmd(unsigned int cmd, unsigned long arg)
 
 	MMProfileLogEx(ddp_mmp_get_events()->primary_display_cmd, MMProfileFlagStart, (unsigned long)handle, 0);
 
-	if (disp_helper_get_option(DISP_OPT_USE_CMDQ)) {
-		ret = cmdqRecCreate(CMDQ_SCENARIO_PRIMARY_DISP, &handle);
-		cmdqRecReset(handle);
-		_cmdq_insert_wait_frame_done_token_mira(handle);
-		cmdqsize = cmdqRecGetInstructionCount(handle);
-	}
-
 	if (cmd == DISP_IOCTL_AAL_GET_HIST) {
 		_primary_path_lock(__func__);
+
+		if (disp_helper_get_option(DISP_OPT_USE_CMDQ)) {
+			ret = cmdqRecCreate(CMDQ_SCENARIO_PRIMARY_DISP, &handle);
+			cmdqRecReset(handle);
+			_cmdq_insert_wait_frame_done_token_mira(handle);
+			cmdqsize = cmdqRecGetInstructionCount(handle);
+		}
 
 		if (pgc->state == DISP_SLEPT && handle) {
 			cmdqRecDestroy(handle);
@@ -5008,6 +5296,14 @@ int primary_display_user_cmd(unsigned int cmd, unsigned long arg)
 	} else {
 		_primary_path_switch_dst_lock();
 		_primary_path_lock(__func__);
+
+		if (disp_helper_get_option(DISP_OPT_USE_CMDQ)) {
+			ret = cmdqRecCreate(CMDQ_SCENARIO_PRIMARY_DISP, &handle);
+			cmdqRecReset(handle);
+			_cmdq_insert_wait_frame_done_token_mira(handle);
+			cmdqsize = cmdqRecGetInstructionCount(handle);
+		}
+
 		if (pgc->state == DISP_SLEPT && handle) {
 			cmdqRecDestroy(handle);
 			handle = NULL;
@@ -5037,8 +5333,8 @@ user_cmd_unlock:
 		_primary_path_switch_dst_unlock();
 
 	}
-	MMProfileLogEx(ddp_mmp_get_events()->primary_display_cmd, MMProfileFlagEnd, (unsigned long)handle,
-		       cmdqsize);
+	MMProfileLogEx(ddp_mmp_get_events()->primary_display_cmd,
+		       MMProfileFlagEnd, cmdqsize, 0);
 
 	return ret;
 }
@@ -5115,10 +5411,18 @@ int do_primary_display_switch_mode(int sess_mode, unsigned int session, int need
 			goto err;
 		MMProfileLogEx(ddp_mmp_get_events()->primary_switch_mode, MMProfileFlagPulse, pgc->session_mode, 0);
 		DL_switch_to_DC_fast(0);
+	} else if (pgc->session_mode == DISP_SESSION_RDMA_MODE && sess_mode == DISP_SESSION_DECOUPLE_MODE) {
+		/* switch to DL mode first */
+		ret = rdma_mode_switch_to_DL(NULL, 0);
+		if (ret)
+			goto err;
+		MMProfileLogEx(ddp_mmp_get_events()->primary_switch_mode, MMProfileFlagPulse, pgc->session_mode, 0);
+		DL_switch_to_DC_fast(0);
 	} else {
 		DISPERR("invalid mode switch from %s to %s\n", session_mode_spy(pgc->session_mode),
 			session_mode_spy(sess_mode));
-		BUG();
+		WARN(1, "invalid mode switch from %s to %s\n", session_mode_spy(pgc->session_mode),
+		     session_mode_spy(sess_mode));
 	}
 done:
 	MMProfileLogEx(ddp_mmp_get_events()->primary_mode[pgc->session_mode],
@@ -5213,7 +5517,8 @@ static int smart_ovl_try_switch_mode_nolock(void)
 	data_config = dpmgr_path_get_last_config(disp_handle);
 
 	/* calc wdma/rdma data size */
-	rdma_sz = data_config->dst_h * data_config->dst_w * 3;
+	rdma_sz = (unsigned long long)data_config->dst_h *
+					data_config->dst_w * 3;
 
 	/* calc ovl data size */
 	ovl_sz = 0;
@@ -5448,6 +5753,7 @@ int primary_display_get_info(disp_session_info *info)
 	dispif_info->physicalHeight = DISP_GetActiveHeight();
 	dispif_info->physicalWidthUm = DISP_GetActiveWidthUm();
 	dispif_info->physicalHeightUm = DISP_GetActiveHeightUm();
+	dispif_info->density = DISP_GetDensity();
 
 	dispif_info->vsyncFPS = pgc->lcm_fps;
 
@@ -5929,6 +6235,11 @@ uint32_t DISP_GetActiveWidthUm(void)
 	return 0;
 }
 
+uint32_t DISP_GetDensity(void)
+{
+	return 420;
+}
+
 LCM_PARAMS *DISP_GetLcmPara(void)
 {
 	if (pgc->plcm == NULL) {
@@ -5991,7 +6302,9 @@ static int _screen_cap_by_cmdq(unsigned int mva, enum UNIFIED_COLOR_FMT ufmt, DI
 	_primary_path_lock(__func__);
 
 	primary_display_idlemgr_kick(__func__, 0);
-	dpmgr_path_add_memout(pgc->dpmgr_handle, after_eng, cmdq_handle);
+	ret = dpmgr_path_add_memout(pgc->dpmgr_handle, after_eng, cmdq_handle);
+	if (ret)
+		goto err;
 
 	pconfig = dpmgr_path_get_last_config(pgc->dpmgr_handle);
 	pconfig->wdma_dirty = 1;
@@ -6031,6 +6344,7 @@ static int _screen_cap_by_cmdq(unsigned int mva, enum UNIFIED_COLOR_FMT ufmt, DI
 	_cmdq_flush_config_handle_mira(cmdq_handle, 1);
 	DISPMSG("primary capture: Flush remove memout\n");
 
+err:
 	dpmgr_path_memout_clock(pgc->dpmgr_handle, 0);
 	_primary_path_unlock(__func__);
 
@@ -6058,7 +6372,9 @@ static int _screen_cap_by_cpu(unsigned int mva, enum UNIFIED_COLOR_FMT ufmt, DIS
 	_primary_path_lock(__func__);
 	primary_display_idlemgr_kick(__func__, 1);
 
-	dpmgr_path_add_memout(pgc->dpmgr_handle, after_eng, NULL);
+	ret = dpmgr_path_add_memout(pgc->dpmgr_handle, after_eng, NULL);
+	if (ret)
+		goto out;
 
 	pconfig = dpmgr_path_get_last_config(pgc->dpmgr_handle);
 	pconfig->wdma_dirty = 1;
@@ -6086,12 +6402,13 @@ static int _screen_cap_by_cpu(unsigned int mva, enum UNIFIED_COLOR_FMT ufmt, DIS
 
 	dpmgr_path_remove_memout(pgc->dpmgr_handle, NULL);
 
+out:
 	dpmgr_path_memout_clock(pgc->dpmgr_handle, 0);
 	_primary_path_unlock(__func__);
 	return 0;
 }
 
-int primary_display_capture_framebuffer_ovl(unsigned long pbuf, enum UNIFIED_COLOR_FMT ufmt)
+int primary_display_capture_framebuffer_ovl(unsigned long pbuf, unsigned int format)
 {
 	int ret = 0;
 	m4u_client_t *m4uClient = NULL;
@@ -6101,10 +6418,30 @@ int primary_display_capture_framebuffer_ovl(unsigned long pbuf, enum UNIFIED_COL
 	unsigned int pixel_byte = primary_display_get_bpp() / 8;
 	int buffer_size = h_yres * w_xres * pixel_byte;
 	DISP_MODULE_ENUM after_eng = DISP_MODULE_OVL0;
-	int tmp;
+	int tmp, ufmt;
 
 	DISPMSG("primary capture: begin\n");
-
+	switch (format) {
+	case MTK_FB_FORMAT_RGB888:
+		ufmt = UFMT_RGB888;
+		break;
+	case MTK_FB_FORMAT_BGR888:
+		ufmt = UFMT_BGR888;
+		break;
+	case MTK_FB_FORMAT_ARGB8888:
+		ufmt = UFMT_ARGB8888;
+		break;
+	case MTK_FB_FORMAT_RGB565:
+		ufmt = UFMT_RGB565;
+		break;
+	case MTK_FB_FORMAT_UYVY:
+		ufmt = UFMT_UYVY;
+		break;
+	case MTK_FB_FORMAT_ABGR8888:
+	default:
+		ufmt = UFMT_ABGR8888;
+		break;
+	}
 	disp_sw_mutex_lock(&(pgc->capture_lock));
 
 	if (primary_display_is_sleepd()) {
@@ -6308,6 +6645,8 @@ unsigned int primary_display_get_option(const char *option)
 		return PRIMARY_SESSION_INPUT_LAYER_COUNT - 1;
 	if (!strcmp(option, "M4U_ENABLE"))
 		return disp_helper_get_option(DISP_OPT_USE_M4U);
+	if (!strcmp(option, "ROUND_CORNER"))
+		return PRIMARY_SESSION_INPUT_LAYER_COUNT;
 	ASSERT(0);
 }
 
@@ -6358,9 +6697,8 @@ static int Panel_Master_primary_display_config_dsi(const char *name, UINT32 conf
 		data_config->dispif_config.dsi.ssc_range = config_value;
 	}
 	pr_debug("Pmaster_config_dsi: will Run path_config()\n");
-	PanelMaster_set_PM_enable(1);
 	ret = dpmgr_path_config(pgc->dpmgr_handle, data_config, NULL);
-	PanelMaster_set_PM_enable(0);
+
 	return ret;
 }
 
@@ -6503,81 +6841,131 @@ done:
 int primary_display_switch_dst_mode(int mode)
 {
 	DISP_STATUS ret = DISP_STATUS_ERROR;
+	disp_path_handle disp_handle = NULL;
+	disp_ddp_path_config *pconfig = NULL;
 	void *lcm_cmd = NULL;
+	int temp_mode = 0;
 
-	pr_debug("[ERROR: primary_display_switch_dst_mode]this function not enable in disp driver\n");
+	if (!disp_helper_get_option(DISP_OPT_CV_BYSUSPEND))
+		return 0;
+
 	DISPFUNC();
 	_primary_path_switch_dst_lock();
 	disp_sw_mutex_lock(&(pgc->capture_lock));
+	_primary_path_lock(__func__);
+	MMProfileLogEx(ddp_mmp_get_events()->primary_display_switch_dst_mode,
+		MMProfileFlagStart, primary_display_cur_dst_mode, mode);
+	DISPMSG("C2V]cur_mode:%d, dst_mode:%d\n", primary_display_cur_dst_mode, mode);
+
 	if (pgc->plcm->params->type != LCM_TYPE_DSI) {
-		pr_debug("[primary_display_switch_dst_mode] Error, only support DSI IF\n");
+		MMProfileLogEx(ddp_mmp_get_events()->primary_display_switch_dst_mode,
+				MMProfileFlagPulse, 5, pgc->plcm->params->type);
+		DISPERR("[C2V]dst mode switch only support DSI IF\n");
 		goto done;
 	}
 	if (pgc->state == DISP_SLEPT) {
+		MMProfileLogEx(ddp_mmp_get_events()->primary_display_switch_dst_mode,
+			MMProfileFlagPulse, 6, pgc->state);
 		DISPCHECK
 		    ("[primary_display_switch_dst_mode], primary display path is already sleep, skip\n");
 		goto done;
 	}
 
+	if (pgc->lcm_refresh_rate != 120) {
+		DISPCHECK("Only support 120HZ CV switch. But lcm_refresh_rate is:%d\n",
+			pgc->lcm_refresh_rate);
+		goto done;
+	}
+
 	if (mode == primary_display_cur_dst_mode) {
+		MMProfileLogEx(ddp_mmp_get_events()->primary_display_switch_dst_mode,
+			MMProfileFlagPulse, 7, mode);
 		DISPCHECK
 		    ("[primary_display_switch_dst_mode]not need switch,cur_mode:%d, switch_mode:%d\n",
 		     primary_display_cur_dst_mode, mode);
 		goto done;
 	}
+
+	/* get c2v switch lcm cmd */
 	lcm_cmd = disp_lcm_switch_mode(pgc->plcm, mode);
 	if (lcm_cmd == NULL) {
+		MMProfileLogEx(ddp_mmp_get_events()->primary_display_switch_dst_mode,
+			MMProfileFlagPulse, 8, mode);
 		DISPCHECK
 		    ("[primary_display_switch_dst_mode]get lcm cmd fail primary_display_cur_dst_mode=%d mode=%d\n",
 		     primary_display_cur_dst_mode, mode);
 		goto done;
-	} else {
-		int temp_mode = 0;
-
-		if (0 != dpmgr_path_ioctl(pgc->dpmgr_handle, pgc->cmdq_handle_config,
-				     DDP_SWITCH_LCM_MODE, lcm_cmd)) {
-			pr_err("switch lcm mode fail, return directly\n");
-			goto done;
-		}
-		_primary_path_lock(__func__);
-		temp_mode = (int)(pgc->plcm->params->dsi.mode);
-		pgc->plcm->params->dsi.mode = pgc->plcm->params->dsi.switch_mode;
-		pgc->plcm->params->dsi.switch_mode = temp_mode;
-		dpmgr_path_set_video_mode(pgc->dpmgr_handle, primary_display_is_video_mode());
-		if (0 != dpmgr_path_ioctl(pgc->dpmgr_handle, pgc->cmdq_handle_config,
-				     DDP_SWITCH_DSI_MODE, lcm_cmd)) {
-			pr_err("switch dsi mode fail, return directly\n");
-			_primary_path_unlock(__func__);
-			goto done;
-		}
 	}
+
+	/* When switch to vdo mode, go back to DL mode if display path change to DC mode by SMART OVL */
+	if (disp_helper_get_option(DISP_OPT_SMART_OVL) && !primary_display_is_video_mode()) {
+		/* switch to the mode before idle */
+		do_primary_display_switch_mode(DISP_SESSION_DIRECT_LINK_MODE,
+			primary_get_sess_id(), 0, NULL, 0);
+
+		set_is_dc(0);
+	}
+
+	/* set power down mode forbidden */
 	if (disp_helper_get_option(DISP_OPT_SODI_SUPPORT))
-		primary_display_sodi_rule_init();
-	_cmdq_stop_trigger_loop();
+		spm_sodi_mempll_pwr_mode(1);
+
+	MMProfileLogEx(ddp_mmp_get_events()->primary_display_switch_dst_mode,
+		MMProfileFlagPulse, 4, 0);
+	_cmdq_reset_config_handle();
+
+	/* 1. modify lcm mode - sw */
+	MMProfileLogEx(ddp_mmp_get_events()->primary_display_switch_dst_mode,
+		MMProfileFlagPulse, 4, 1);
+	temp_mode = (int)(pgc->plcm->params->dsi.mode);
+	pgc->plcm->params->dsi.mode = pgc->plcm->params->dsi.switch_mode;
+	pgc->plcm->params->dsi.switch_mode = temp_mode;
+	dpmgr_path_set_video_mode(pgc->dpmgr_handle, primary_display_is_video_mode());
+
+	/* 2.Change PLL CLOCK parameter and build fps lcm command */
+	disp_lcm_adjust_fps(pgc->cmdq_handle_config, pgc->plcm, pgc->lcm_refresh_rate);
+	disp_handle = pgc->dpmgr_handle;
+	pconfig = dpmgr_path_get_last_config(disp_handle);
+	pconfig->dispif_config.dsi.PLL_CLOCK = pgc->plcm->params->dsi.PLL_CLOCK;
+
+	/* 3.Change PLL LCM clock parameter */
+	dpmgr_path_ioctl(pgc->dpmgr_handle, pgc->cmdq_handle_config, DDP_UPDATE_PLL_CLK_ONLY,
+		&pgc->plcm->params->dsi.PLL_CLOCK);
+
+	/* 4.Switch mode and change DSI clock */
+	if (0 != dpmgr_path_ioctl(pgc->dpmgr_handle, pgc->cmdq_handle_config,
+		DDP_SWITCH_DSI_MODE, lcm_cmd)) {
+		MMProfileLogEx(ddp_mmp_get_events()->primary_display_switch_dst_mode,
+			MMProfileFlagPulse, 9, 0);
+		/* DISPERR("[C2V]switch dsi mode fail, return directly\n"); */
+		ret = -1;
+	}
+
+	/* 5. rebuild trigger loop */
+	MMProfileLogEx(ddp_mmp_get_events()->primary_display_switch_dst_mode,
+		MMProfileFlagPulse, 4, 2);
 	_cmdq_build_trigger_loop();
+	_cmdq_stop_trigger_loop();
 	_cmdq_start_trigger_loop();
-	_cmdq_reset_config_handle();	/* must do this */
-	_cmdq_handle_clear_dirty(pgc->cmdq_handle_config);
+	_cmdq_reset_config_handle();
 	_cmdq_insert_wait_frame_done_token_mira(pgc->cmdq_handle_config);
 
+	MMProfileLogEx(ddp_mmp_get_events()->primary_display_switch_dst_mode,
+		MMProfileFlagPulse, 4, 3);
 	primary_display_cur_dst_mode = mode;
-
-	if (primary_display_is_video_mode()) {
-		if (_need_lfr_check()) {
-			dpmgr_map_event_to_irq(pgc->dpmgr_handle, DISP_PATH_EVENT_IF_VSYNC,
-					       DDP_IRQ_DSI0_FRAME_DONE);
-		} else {
-			dpmgr_map_event_to_irq(pgc->dpmgr_handle, DISP_PATH_EVENT_IF_VSYNC,
-					       DDP_IRQ_RDMA0_DONE);
-		}
-	} else {
+	DISPMSG("primary_display_cur_dst_mode %d\n", primary_display_cur_dst_mode);
+	if (primary_display_is_video_mode())
 		dpmgr_map_event_to_irq(pgc->dpmgr_handle, DISP_PATH_EVENT_IF_VSYNC,
-				       DDP_IRQ_DSI0_EXT_TE);
-	}
-	_primary_path_unlock(__func__);
+		   DDP_IRQ_RDMA0_DONE);
+	else
+		dpmgr_map_event_to_irq(pgc->dpmgr_handle, DISP_PATH_EVENT_IF_VSYNC,
+			DDP_IRQ_DSI0_EXT_TE);
+
 	ret = DISP_STATUS_OK;
 done:
-/* dprec_handle_option(0x0); */
+	MMProfileLogEx(ddp_mmp_get_events()->primary_display_switch_dst_mode,
+		MMProfileFlagEnd, primary_display_cur_dst_mode, mode);
+	_primary_path_unlock(__func__);
 	disp_sw_mutex_unlock(&(pgc->capture_lock));
 	_primary_path_switch_dst_unlock();
 	return ret;
@@ -6864,6 +7252,29 @@ void restart_smart_ovl_nolock(void)
 static DISP_POWER_STATE tui_power_stat_backup;
 static int tui_session_mode_backup;
 
+/*Now the normal display vsync is DDP_IRQ_RDMA0_DONE in vdo mode, but when enter TUI,
+ *we must protect the rdma0, then, should
+ * switch it to the DDP_IRQ_DSI0_FRAME_DONE.
+ */
+int display_vsync_switch_to_dsi(unsigned int flg)
+{
+	if (!primary_display_is_video_mode())
+		return 0;
+
+	if (!flg) {
+		dpmgr_map_event_to_irq(pgc->dpmgr_handle, DISP_PATH_EVENT_IF_VSYNC,
+								DDP_IRQ_RDMA0_DONE);
+		dsi_enable_irq(DISP_MODULE_DSI0, NULL, 0);
+
+	} else {
+		dpmgr_map_event_to_irq(pgc->dpmgr_handle, DISP_PATH_EVENT_IF_VSYNC,
+								DDP_IRQ_DSI0_FRAME_DONE);
+		dsi_enable_irq(DISP_MODULE_DSI0, NULL, 1);
+	}
+
+	return 0;
+}
+
 int display_enter_tui(void)
 {
 	msleep(500);
@@ -6889,10 +7300,12 @@ int display_enter_tui(void)
 
 	stop_smart_ovl_nolock();
 
-	tui_session_mode_backup = pgc->session_mode;
+	tui_session_mode_backup = (pgc->session_mode == DISP_SESSION_RDMA_MODE) ?
+		DISP_SESSION_DIRECT_LINK_MODE : pgc->session_mode;
 
 	do_primary_display_switch_mode(DISP_SESSION_DECOUPLE_MODE, pgc->session_id, 0, NULL, 0);
 
+	display_vsync_switch_to_dsi(1);
 	MMProfileLogEx(ddp_mmp_get_events()->tui, MMProfileFlagPulse, 0, 1);
 
 	_primary_path_unlock(__func__);
@@ -6924,6 +7337,7 @@ int display_exit_tui(void)
 	/* DISP_REG_SET(NULL, DISP_REG_RDMA_INT_ENABLE, 0xffffffff); */
 
 	restart_smart_ovl_nolock();
+	display_vsync_switch_to_dsi(0);
 	_primary_path_unlock(__func__);
 
 	MMProfileLogEx(ddp_mmp_get_events()->tui, MMProfileFlagEnd, 0, 0);

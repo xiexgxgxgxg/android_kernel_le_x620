@@ -1,14 +1,16 @@
-Leeco x62X kernel mt6797
-based on Elephone s7 kernel
+RU
+Не доделанный порт ядра на android 8
+С изменённым vendor файлом и boot img от chuwi_hi9pro смог запуститься в lineageos 15.1 gsi(с багами)
 
-Working:
-From a functional point of view, practically everything
-
-Not working: сam_cal , bq2589x_dual(kernel use bq25896 driver) , and i dont know. 
-
-P.S.: On the downside, the kernel lags during gaming and causes stutters, but this is easy to fix, and all features work as expected.
-I haven't checked yet if the mobile connection works, but in theory it should.
+Я прикреплю к этому ядру свои наработки в папку TAINIY_SANTA,
+Ps: Эти исходники могут не запуститься потому что к этому моменту я их пытался адоптировать для hyperos2 , так что uart в помощь)))) ,
+uart находится под отпечатком пальца(снимаешь его шлейф и нажимаешь на фигню за которую отпечаток крепится к плате.
+Так же для запуска project treble gsi тебе потребуется vendor раздел, поэтому я прикрепил skatter файл как костыль(для его установки потребуется через flashtool
+удалить всё кроме bootloader и залить на него заводскую прошивку, но вместо ориг skatter использовать этот. В качестве релиза он не подойдёт, потому что для
+vendor и system были выделены избыточные размеры.
+ 
+ 
 
 Defconfig(S2pro_defconfig) !!!
 
-Its release my custom kernel.
+Я не буду это доделывать

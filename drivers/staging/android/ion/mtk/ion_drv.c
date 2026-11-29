@@ -44,10 +44,6 @@
 struct ion_device *g_ion_device;
 EXPORT_SYMBOL(g_ion_device);
 
-#ifdef CONFIG_ARM64
-unsigned long ion_max_total_memory = 0xffffffff;
-#endif
-
 #ifndef dmac_map_area
 #define dmac_map_area __dma_map_area
 #endif
@@ -74,6 +70,7 @@ static int __ion_cache_sync_kernel(unsigned long start, size_t size,
 		/* IONMSG("[ion_sys_cache_sync]: ION cache clean by range. start=0x%08X size=0x%08X\n",
 		 * start, size); */
 		dmac_map_area((void *) start, size, DMA_TO_DEVICE);
+		MMProfileLogEx(ION_MMP_Events[PROFILE_DMA_CLEAN_RANGE], MMProfileFlagEnd, size, 0);
 	} else if ((sync_type == ION_CACHE_INVALID_BY_RANGE)
 			|| (sync_type == ION_CACHE_INVALID_BY_RANGE_USE_VA)) {
 		MMProfileLogEx(ION_MMP_Events[PROFILE_DMA_INVALID_RANGE],
@@ -81,6 +78,7 @@ static int __ion_cache_sync_kernel(unsigned long start, size_t size,
 		/* IONMSG("[ion_sys_cache_sync]: ION cache invalid by range. start=0x%08X size=0x%08X\n",
 		 * start, size); */
 		dmac_unmap_area((void *) start, size, DMA_FROM_DEVICE);
+		MMProfileLogEx(ION_MMP_Events[PROFILE_DMA_INVALID_RANGE], MMProfileFlagEnd, size, 0);
 	} else if ((sync_type == ION_CACHE_FLUSH_BY_RANGE)
 			|| (sync_type == ION_CACHE_FLUSH_BY_RANGE_USE_VA)) {
 		MMProfileLogEx(ION_MMP_Events[PROFILE_DMA_FLUSH_RANGE],
@@ -88,6 +86,7 @@ static int __ion_cache_sync_kernel(unsigned long start, size_t size,
 		/* IONMSG("[ion_sys_cache_sync]: ION cache flush by range. start=0x%08X size=0x%08X\n",
 		 * start, size); */
 		dmac_flush_range((void *) start, (void *) (start + size - 1));
+		MMProfileLogEx(ION_MMP_Events[PROFILE_DMA_FLUSH_RANGE], MMProfileFlagEnd, size, 0);
 	}
 
 	return 0;
@@ -149,6 +148,9 @@ static long ion_sys_cache_sync(struct ion_client *client,
 			int i, j;
 			struct sg_table *table = NULL;
 			int npages = 0;
+#ifdef CONFIG_MTK_CACHE_FLUSH_RANGE_PARALLEL
+			int ret = 0;
+#endif
 
 			mutex_lock(&client->lock);
 			/*if (!ion_handle_validate(client, kernel_handle)) {
@@ -169,10 +171,13 @@ static long ion_sys_cache_sync(struct ion_client *client,
 				if (!ion_sync_kernel_func)
 					ion_sync_kernel_func = &__ion_cache_sync_kernel;
 
-				if (mt_smp_cache_flush(table, pParam->sync_type, npages) < 0) {
+				ret = mt_smp_cache_flush(table, pParam->sync_type, npages);
+				if (ret < 0) {
 					pr_emerg("[smp cache flush] error in smp_sync_sg_list\n");
 					return -EFAULT;
 				}
+
+				return ret;
 			} else {
 #endif
 			mutex_lock(&gIon_cache_sync_user_lock);
@@ -229,49 +234,8 @@ static long ion_sys_cache_sync(struct ion_client *client,
 			}
 		}
 
-#if 0
-		unsigned long end, page_num, page_start;
-
-		/* Cache line align */
-		end = start + size;
-		start = (start / L1_CACHE_BYTES * L1_CACHE_BYTES);
-		size = (end - start + L1_CACHE_BYTES - 1) / L1_CACHE_BYTES * L1_CACHE_BYTES;
-		page_num = ((start&(~PAGE_MASK))+size+(~PAGE_MASK))>>PAGE_ORDER;
-		page_start = start & PAGE_MASK;
-
-		/* L2 cache sync */
-		/* printk("[ion_sys_cache_sync]: page_start=0x%08X, page_num=%d\n", page_start, page_num); */
-		for (i = 0; i < page_num; i++, page_start += DEFAULT_PAGE_SIZE) {
-			phys_addr_t phys_addr;
-
-			if (page_start >= VMALLOC_START && page_start <= VMALLOC_END) {
-				ppage = vmalloc_to_page((void *)page_start);
-				if (!ppage) {
-					IONMSG("[ion_sys_cache_sync]: Cannot get vmalloc page. addr=0x%08X\n",
-							page_start);
-					ion_unmap_kernel(client, pParam->handle);
-					return -EFAULT;
-				}
-				phys_addr = page_to_phys(ppage);
-			} else
-				phys_addr = virt_to_phys((void *)page_start);
-			if (pParam->sync_type == ION_CACHE_CLEAN_BY_RANGE)
-				outer_clean_range(phys_addr, phys_addr+DEFAULT_PAGE_SIZE);
-			else if (pParam->sync_type == ION_CACHE_INVALID_BY_RANGE)
-				outer_inv_range(phys_addr, phys_addr+DEFAULT_PAGE_SIZE);
-			else if (pParam->sync_type == ION_CACHE_FLUSH_BY_RANGE)
-				outer_flush_range(phys_addr, phys_addr+DEFAULT_PAGE_SIZE);
-		}
-#endif
 
 		ion_drv_put_kernel_handle(kernel_handle);
-
-		if (pParam->sync_type == ION_CACHE_CLEAN_BY_RANGE)
-			MMProfileLogEx(ION_MMP_Events[PROFILE_DMA_CLEAN_RANGE], MMProfileFlagEnd, size, 0);
-		else if (pParam->sync_type == ION_CACHE_INVALID_BY_RANGE)
-			MMProfileLogEx(ION_MMP_Events[PROFILE_DMA_INVALID_RANGE], MMProfileFlagEnd, size, 0);
-		else if (pParam->sync_type == ION_CACHE_FLUSH_BY_RANGE)
-			MMProfileLogEx(ION_MMP_Events[PROFILE_DMA_FLUSH_RANGE], MMProfileFlagEnd, size, 0);
 	} else {
 		/* All cache operation */
 		if (pParam->sync_type == ION_CACHE_CLEAN_ALL) {
@@ -311,6 +275,16 @@ int ion_sys_copy_client_name(const char *src, char *dst)
 	return 0;
 }
 
+static int ion_cache_sync_flush(unsigned long start, size_t size,
+		ION_DMA_TYPE dma_type) {
+	MMProfileLogEx(ION_MMP_Events[PROFILE_DMA_FLUSH_RANGE],
+			MMProfileFlagStart, size, 0);
+	dmac_flush_range((void *) start, (void *) (start + size - 1));
+	MMProfileLogEx(ION_MMP_Events[PROFILE_DMA_FLUSH_RANGE], MMProfileFlagEnd, size, 0);
+
+	return 0;
+}
+
 long ion_dma_op(struct ion_client *client, ion_sys_dma_param_t *pParam, int from_kernel)
 {
 	struct ion_buffer *buffer;
@@ -319,6 +293,9 @@ long ion_dma_op(struct ion_client *client, ion_sys_dma_param_t *pParam, int from
 	struct sg_table *table = NULL;
 	int npages = 0;
 	unsigned long start = -1;
+#ifdef CONFIG_MTK_CACHE_FLUSH_RANGE_PARALLEL
+	int ret = 0;
+#endif
 
 	struct ion_handle *kernel_handle;
 
@@ -335,6 +312,23 @@ long ion_dma_op(struct ion_client *client, ion_sys_dma_param_t *pParam, int from
 	table = buffer->sg_table;
 	npages = PAGE_ALIGN(buffer->size) / PAGE_SIZE;
 
+#ifdef CONFIG_MTK_CACHE_FLUSH_RANGE_PARALLEL
+	if ((pParam->dma_type == ION_DMA_FLUSH_BY_RANGE)
+		|| (pParam->dma_type == ION_DMA_FLUSH_BY_RANGE_USE_VA)) {
+		mutex_unlock(&client->lock);
+
+		if (!ion_sync_kernel_func)
+			ion_sync_kernel_func = &ion_cache_sync_flush;
+
+		ret = mt_smp_cache_flush(table, pParam->dma_type, npages);
+		if (ret < 0) {
+			pr_emerg("[smp cache flush] error in smp_sync_sg_list\n");
+			return -EFAULT;
+		}
+
+		return ret;
+	} else {
+#endif
 	mutex_lock(&gIon_cache_sync_user_lock);
 
 	if (!cache_map_vm_struct) {
@@ -368,6 +362,8 @@ long ion_dma_op(struct ion_client *client, ion_sys_dma_param_t *pParam, int from
 				ion_dma_map_area_va((void *)start, PAGE_SIZE, pParam->dma_dir);
 			else if (pParam->dma_type == ION_DMA_UNMAP_AREA)
 				ion_dma_unmap_area_va((void *)start, PAGE_SIZE, pParam->dma_dir);
+			else if (pParam->dma_type == ION_DMA_FLUSH_BY_RANGE)
+				ion_cache_sync_flush(start, PAGE_SIZE, ION_DMA_FLUSH_BY_RANGE);
 
 			ion_cache_unmap_page_va(start);
 		}
@@ -378,6 +374,9 @@ long ion_dma_op(struct ion_client *client, ion_sys_dma_param_t *pParam, int from
 
 	ion_drv_put_kernel_handle(kernel_handle);
 
+#ifdef CONFIG_MTK_CACHE_FLUSH_RANGE_PARALLEL
+	}
+#endif
 	return 0;
 }
 
@@ -417,6 +416,7 @@ static long ion_sys_dma_op(struct ion_client *client, ion_sys_dma_param_t *pPara
 	switch (pParam->dma_type) {
 	case ION_DMA_MAP_AREA:
 	case ION_DMA_UNMAP_AREA:
+	case ION_DMA_FLUSH_BY_RANGE:
 		ion_dma_op(client, pParam, from_kernel);
 		break;
 	case ION_DMA_MAP_AREA_VA:
@@ -427,6 +427,10 @@ static long ion_sys_dma_op(struct ion_client *client, ion_sys_dma_param_t *pPara
 		break;
 	case ION_DMA_CACHE_FLUSH_ALL:
 		ion_cache_flush_all();
+		break;
+	case ION_DMA_FLUSH_BY_RANGE_USE_VA:
+		ion_cache_sync_flush((unsigned long)pParam->va, (size_t) pParam->size,
+					ION_DMA_FLUSH_BY_RANGE_USE_VA);
 		break;
 	default:
 		IONMSG("[ion_dbg][ion_sys_dma_op]: Error. Invalid command.\n");
@@ -484,29 +488,8 @@ static long ion_sys_ioctl(struct ion_client *client, unsigned int cmd,
 	case ION_SYS_DMA_OP:
 		ion_sys_dma_op(client, &Param.dma_param, from_kernel);
 		break;
-	case ION_SYS_SET_HANDLE_BACKTRACE: {
-#if  ION_RUNTIME_DEBUGGER
-		unsigned int i;
-		struct ion_handle *kernel_handle;
-
-		kernel_handle = ion_drv_get_handle(client,
-				-1, Param.record_param.handle, from_kernel);
-		if (IS_ERR(kernel_handle)) {
-			IONMSG("ion_set_handle_bt fail!\n");
-			ret = -EINVAL;
-			break;
-		}
-
-		kernel_handle->dbg.pid = (unsigned int) current->pid;
-		kernel_handle->dbg.tgid = (unsigned int)current->tgid;
-		kernel_handle->dbg.backtrace_num = Param.record_param.backtrace_num;
-
-		for (i = 0; i < Param.record_param.backtrace_num; i++)
-			kernel_handle->dbg.backtrace[i] = Param.record_param.backtrace[i];
-		ion_drv_put_kernel_handle(kernel_handle);
-
-#endif
-	}
+	case ION_SYS_SET_HANDLE_BACKTRACE:
+		IONMSG("[ion_dbg][ion_sys_ioctl]: Error. ION_SYS_SET_HANDLE_BACKTRACE not support.\n");
 		break;
 	default:
 		IONMSG("[ion_dbg][ion_sys_ioctl]: Error. Invalid command.\n");
@@ -585,7 +568,7 @@ static int ion_fb_event(struct notifier_block *notifier, unsigned long event, vo
 	case FB_BLANK_HSYNC_SUSPEND:
 	case FB_BLANK_POWERDOWN:
 		IONMSG("%s: + screen-off +\n", __func__);
-		shrink_ion_by_scenario();
+		shrink_ion_by_scenario(1);
 		IONMSG("%s: - screen-off -\n", __func__);
 		break;
 	default:
@@ -601,11 +584,61 @@ static struct notifier_block ion_fb_notifier_block = {
 };
 #endif
 
+struct ion_heap *ion_mtk_heap_create(struct ion_platform_heap *heap_data)
+{
+	struct ion_heap *heap = NULL;
+
+	switch ((int)heap_data->type) {
+	case ION_HEAP_TYPE_MULTIMEDIA:
+		heap = ion_mm_heap_create(heap_data);
+		break;
+	case ION_HEAP_TYPE_FB:
+		heap = ion_fb_heap_create(heap_data);
+		break;
+	case ION_HEAP_TYPE_MULTIMEDIA_SEC:
+		heap = ion_sec_heap_create(heap_data);
+		break;
+	default:
+		heap = ion_heap_create(heap_data);
+	}
+
+	if (IS_ERR_OR_NULL(heap)) {
+		pr_err("%s: error creating heap %s type %d base %lu size %zu\n",
+		       __func__, heap_data->name, heap_data->type,
+		       heap_data->base, heap_data->size);
+		return ERR_PTR(-EINVAL);
+	}
+
+	heap->name = heap_data->name;
+	heap->id = heap_data->id;
+	return heap;
+}
+
+void ion_mtk_heap_destroy(struct ion_heap *heap)
+{
+	if (!heap)
+		return;
+
+	switch ((int)heap->type) {
+	case ION_HEAP_TYPE_MULTIMEDIA:
+		ion_mm_heap_destroy(heap);
+		break;
+	case ION_HEAP_TYPE_FB:
+		ion_fb_heap_destroy(heap);
+		break;
+	case ION_HEAP_TYPE_MULTIMEDIA_SEC:
+		ion_sec_heap_destroy(heap);
+		break;
+	default:
+		ion_heap_destroy(heap);
+	}
+}
+
 int ion_drv_create_heap(struct ion_platform_heap *heap_data)
 {
 	struct ion_heap *heap;
 
-	heap = ion_heap_create(heap_data);
+	heap = ion_mtk_heap_create(heap_data);
 	if (IS_ERR_OR_NULL(heap)) {
 		IONMSG("%s: %d heap is err or null.\n", __func__, heap_data->id);
 		return PTR_ERR(heap);
@@ -618,14 +651,81 @@ int ion_drv_create_heap(struct ion_platform_heap *heap_data)
 	return 0;
 }
 
+int ion_device_destroy_heaps(struct ion_device *dev)
+{
+	struct ion_heap *heap, *tmp;
+
+	down_write(&dev->lock);
+
+	plist_for_each_entry_safe(heap, tmp, &dev->heaps, node) {
+		plist_del((struct plist_node *)heap, &dev->heaps);
+		ion_mtk_heap_destroy(heap);
+	}
+
+	up_write(&dev->lock);
+
+	return 0;
+}
+
+/*for clients ion mm heap summary size*/
+static int ion_clients_summary_show(struct seq_file *s, void *unused)
+{
+	struct ion_device *dev = g_ion_device;
+	struct rb_node *n, *m;
+	int buffer_size = 0;
+
+	if (!down_read_trylock(&dev->lock))
+		return 0;
+	seq_printf(s, "%-16.s %-8.s %-8.s\n", "client_name", "pid", "size");
+	seq_puts(s, "------------------------------------------\n");
+	for (n = rb_first(&dev->clients); n; n = rb_next(n)) {
+		struct ion_client *client = rb_entry(n, struct ion_client, node);
+		{
+			 {
+				mutex_lock(&client->lock);
+				for (m = rb_first(&client->handles); m; m = rb_next(m)) {
+					struct ion_handle *handle = rb_entry(m, struct ion_handle, node);
+
+					if ((handle->buffer->heap->id == ION_HEAP_TYPE_MULTIMEDIA ||
+					     handle->buffer->heap->id == ION_HEAP_TYPE_MULTIMEDIA_FOR_CAMERA) &&
+						(handle->buffer->handle_count) != 0)
+						buffer_size +=
+						(int)(handle->buffer->size)/(handle->buffer->handle_count);
+				}
+				if (!buffer_size) {
+					mutex_unlock(&client->lock);
+					continue;
+				}
+				seq_printf(s, "%-16s %-8d %-8d\n", client->name, client->pid, buffer_size);
+				buffer_size = 0;
+			mutex_unlock(&client->lock);
+			}
+		}
+	}
+
+	seq_puts(s, "-------------------------------------------\n");
+	up_read(&dev->lock);
+
+	return 0;
+}
+
+static int ion_debug_client_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, ion_clients_summary_show, inode->i_private);
+}
+
+static const struct file_operations debug_client_fops = {
+	.open = ion_debug_client_open,
+	.read = seq_read,
+	.llseek = seq_lseek,
+	.release = single_release,
+};
+
 static int ion_drv_probe(struct platform_device *pdev)
 {
-	int ret, i;
+	int i;
 	struct ion_platform_data *pdata = pdev->dev.platform_data;
 	unsigned int num_heaps = pdata->nr;
-#ifdef CONFIG_ARM64
-	unsigned long dma_total;
-#endif
 
 	IONMSG("ion_drv_probe() heap_nr=%d\n", pdata->nr);
 	g_ion_device = ion_device_create(ion_custom_ioctl);
@@ -637,6 +737,7 @@ static int ion_drv_probe(struct platform_device *pdev)
 	/* create the heaps as specified in the board file */
 	for (i = 0; i < num_heaps; i++) {
 		struct ion_platform_heap *heap_data = &pdata->heaps[i];
+		struct ion_heap *heap;
 
 		if (heap_data->type == ION_HEAP_TYPE_CARVEOUT && heap_data->base == 0) {
 			/* reserve for carveout heap failed */
@@ -644,43 +745,37 @@ static int ion_drv_probe(struct platform_device *pdev)
 			continue;
 		}
 
-		ret = ion_drv_create_heap(heap_data);
-		if (ret)
-			goto err;
+		heap = ion_mtk_heap_create(heap_data);
+
+		if (IS_ERR_OR_NULL(heap))
+			continue;
+
+		ion_device_add_heap(g_ion_device, heap);
 	}
 
 	platform_set_drvdata(pdev, g_ion_device);
 
 	/* debugfs_create_file("ion_profile", 0644, g_ion_device->debug_root, NULL, */
 	/* &debug_profile_fops); */
+	debugfs_create_file("clients_summary", 0644, g_ion_device->clients_debug_root, NULL,
+			    &debug_client_fops);
 	debugfs_create_symlink("ion_mm_heap", g_ion_device->debug_root, "./heaps/ion_mm_heap");
 
 	ion_history_init();
 
 	ion_profile_init();
 
-#ifdef CONFIG_ARM64
-	dma_total = NODE_DATA(0)->node_zones[ZONE_DMA].managed_pages;
-	/* if DMA zone is less than 2.5GB, limit the ION usage */
-	if (dma_total < 0xa0000)
-		ion_max_total_memory = (dma_total * 5 / 8) * 4096;
-	IONMSG("ion_drv_probe ion_max_total_memory = %lu, dma_total = %lu.\n", ion_max_total_memory, dma_total);
-#endif
-
 	return 0;
-
-err:
-	ion_device_destroy_heaps(g_ion_device, 1);
-	return ret;
-
 }
 
 int ion_drv_remove(struct platform_device *pdev)
 {
 	struct ion_device *idev = platform_get_drvdata(pdev);
 
-	ion_device_destroy_heaps(idev, 1);
+	ion_device_destroy_heaps(g_ion_device);
+
 	ion_device_destroy(idev);
+
 	return 0;
 }
 
@@ -704,6 +799,15 @@ static struct ion_platform_heap ion_drv_platform_heaps[] = {
 				.priv = NULL,
 		},
 		{
+				.type = ION_HEAP_TYPE_MULTIMEDIA_SEC,
+				.id = ION_HEAP_TYPE_MULTIMEDIA_SEC,
+				.name = "ion_sec_heap",
+				.base = 0,
+				.size = 0,
+				.align = 0,
+				.priv = NULL,
+		},
+		{
 				.type = ION_HEAP_TYPE_CARVEOUT,
 				.id = ION_HEAP_TYPE_CARVEOUT,
 				.name = "ion_carveout_heap",
@@ -716,7 +820,7 @@ static struct ion_platform_heap ion_drv_platform_heaps[] = {
 
 struct ion_platform_data ion_drv_platform_data = {
 
-.nr = ARRAY_SIZE(ion_drv_platform_heaps), .heaps = ion_drv_platform_heaps, };
+.nr = ARRAY_SIZE(ion_drv_platform_heaps), .heaps = ion_drv_platform_heaps};
 
 static struct platform_driver ion_driver = {
 		.probe = ion_drv_probe,

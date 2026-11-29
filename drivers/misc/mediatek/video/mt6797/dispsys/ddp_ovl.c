@@ -72,7 +72,8 @@ unsigned long ovl_base_addr(DISP_MODULE_ENUM module)
 		return DDP_REG_BASE_DISP_OVL1_2L;
 	default:
 		DDPERR("invalid ovl module=%d\n", module);
-		BUG();
+		WARN(1, "invalid ovl module=%d\n", module);
+		break;
 	}
 	return 0;
 }
@@ -90,7 +91,8 @@ static inline unsigned long ovl_layer_num(DISP_MODULE_ENUM module)
 		return 2;
 	default:
 		DDPERR("invalid ovl module=%d\n", module);
-		BUG();
+		WARN(1, "invalid ovl module=%d\n", module);
+		break;
 	}
 	return 0;
 }
@@ -108,7 +110,8 @@ static inline unsigned long ovl_to_m4u_port(DISP_MODULE_ENUM module)
 		return M4U_PORT_DISP_2L_OVL1;
 	default:
 		DDPERR("invalid ovl module=%d\n", module);
-		BUG();
+		WARN(1, "invalid ovl module=%d\n", module);
+		break;
 	}
 	return 0;
 }
@@ -126,7 +129,8 @@ CMDQ_EVENT_ENUM ovl_to_cmdq_event_nonsec_end(DISP_MODULE_ENUM module)
 		return CMDQ_SYNC_DISP_2LOVL1_2NONSEC_END;
 	default:
 		DDPERR("invalid ovl module=%d\n", module);
-		BUG();
+		WARN(1, "invalid ovl module=%d\n", module);
+		break;
 	}
 	return 0;
 
@@ -145,7 +149,8 @@ static inline unsigned long ovl_to_cmdq_engine(DISP_MODULE_ENUM module)
 		return CMDQ_ENG_DISP_2L_OVL1;
 	default:
 		DDPERR("invalid ovl module=%d\n", module);
-		BUG();
+		WARN(1, "invalid ovl module=%d\n", module);
+		break;
 	}
 	return 0;
 }
@@ -159,7 +164,7 @@ unsigned long ovl_to_index(DISP_MODULE_ENUM module)
 			return i;
 	}
 	DDPERR("invalid ovl module=%d\n", module);
-	BUG();
+	WARN(1, "invalid ovl module=%d\n", module);
 	return 0;
 }
 
@@ -167,7 +172,8 @@ static inline DISP_MODULE_ENUM ovl_index_to_module(int index)
 {
 	if (index >= OVL_NUM) {
 		DDPERR("invalid ovl index=%d\n", index);
-		BUG();
+		WARN(1, "invalid ovl index=%d\n", index);
+		return -1;
 	}
 
 	return ovl_index_module[index];
@@ -317,22 +323,33 @@ static int ovl_layer_config(DISP_MODULE_ENUM module,
 				src_x, src_y, dst_x, dst_y, dst_w, dst_h);
 	}
 
-	if (dst_w > OVL_MAX_WIDTH)
-		BUG();
-	if (dst_h > OVL_MAX_HEIGHT)
-		BUG();
-	if (layer > 3)
-		BUG();
+	WARN((dst_w > OVL_MAX_WIDTH), "%s:L%d, dst_w(%d) > max_w(%d)\n",
+		__func__, layer, dst_w, OVL_MAX_WIDTH);
+	WARN((dst_h > OVL_MAX_HEIGHT), "%s:L%d, dst_h(%d) > max_w(%d)\n",
+		__func__, layer, dst_h, OVL_MAX_HEIGHT);
+	WARN((layer > 3), "%s:L%d > 3\n", __func__, layer);
 
 	if (!cfg->addr && cfg->source == OVL_LAYER_SOURCE_MEM) {
 		DDPERR("source from memory, but addr is 0!\n");
-		BUG();
+		WARN(1, "source from memory, but addr is 0!\n");
 	}
 
 #ifdef CONFIG_MTK_LCM_PHYSICAL_ROTATION_HW
 	if (module != DISP_MODULE_OVL1)
 		rotate = 1;
 #endif
+
+	if (rotate) {
+		unsigned int bg_h, bg_w;
+
+		bg_h = DISP_REG_GET(ovl_base + DISP_REG_OVL_ROI_SIZE);
+		bg_w = bg_h & 0xFFFF;
+		bg_h = bg_h >> 16;
+		DISP_REG_SET(handle, DISP_REG_OVL_L0_OFFSET + layer_offset,
+			     ((bg_h - dst_h - dst_y) << 16) | (bg_w - dst_w - dst_x));
+	} else {
+		DISP_REG_SET(handle, DISP_REG_OVL_L0_OFFSET + layer_offset, (dst_y << 16) | dst_x);
+	}
 
 	/* check dim layer fmt */
 	if (cfg->source == OVL_LAYER_SOURCE_RESERVED) {
@@ -407,18 +424,10 @@ static int ovl_layer_config(DISP_MODULE_ENUM module,
 	DISP_REG_SET(handle, DISP_REG_OVL_L0_SRC_SIZE + layer_offset, dst_h << 16 | dst_w);
 
 	if (rotate) {
-		unsigned int bg_h, bg_w;
-
-		bg_h = DISP_REG_GET(ovl_base + DISP_REG_OVL_ROI_SIZE);
-		bg_w = bg_h & 0xFFFF;
-		bg_h = bg_h >> 16;
-		DISP_REG_SET(handle, DISP_REG_OVL_L0_OFFSET + layer_offset,
-			     ((bg_h - dst_h - dst_y) << 16) | (bg_w - dst_w - dst_x));
 		DISP_REG_SET(handle, DISP_REG_OVL_L0_ADDR + layer_offset,
 			     cfg->addr + cfg->src_pitch * (dst_h + src_y - 1) + (src_x + dst_w) * Bpp - 1);
 		offset = (src_x + dst_w) * Bpp + (src_y + dst_h - 1) * cfg->src_pitch - 1;
 	} else {
-		DISP_REG_SET(handle, DISP_REG_OVL_L0_OFFSET + layer_offset, (dst_y << 16) | dst_x);
 		DISP_REG_SET(handle, DISP_REG_OVL_L0_ADDR + layer_offset,
 			cfg->addr + src_x * Bpp + src_y * cfg->src_pitch);
 		offset = src_x * Bpp + src_y * cfg->src_pitch;
@@ -453,12 +462,10 @@ static int ovl_layer_config(DISP_MODULE_ENUM module,
 	value = (((cfg->sur_aen & 0x1) << 15) |
 		 ((cfg->dst_alpha & 0x3) << 6) | ((cfg->dst_alpha & 0x3) << 4) |
 		 ((cfg->src_alpha & 0x3) << 2) | (cfg->src_alpha & 0x3));
-
-	value = (REG_FLD_VAL((L_PITCH_FLD_SUR_ALFA), (value)) |
-		 REG_FLD_VAL((L_PITCH_FLD_LSP), (cfg->src_pitch)));
-
+	value = REG_FLD_VAL((L_PITCH_FLD_SUR_ALFA), (value));
+	value |= REG_FLD_VAL((L_PITCH_FLD_LSP), (cfg->src_pitch));
 	if (cfg->const_bld)
-		value = value | REG_FLD_VAL((L_PITCH_FLD_CONST_BLD), (1));
+		value |= REG_FLD_VAL((L_PITCH_FLD_CONST_BLD), (1));
 	DISP_REG_SET(handle, DISP_REG_OVL_L0_PITCH + layer_offset, value);
 
 	return 0;
@@ -535,7 +542,8 @@ int ovl_clock_on(DISP_MODULE_ENUM module, void *handle)
 		break;
 	default:
 		DDPERR("invalid ovl module=%d\n", module);
-		BUG();
+		WARN(1, "invalid ovl module=%d\n", module);
+		break;
 	}
 
 #endif
@@ -577,7 +585,8 @@ int ovl_clock_off(DISP_MODULE_ENUM module, void *handle)
 		break;
 	default:
 		DDPERR("invalid ovl module=%d\n", module);
-		BUG();
+		WARN(1, "invalid ovl module=%d\n", module);
+		break;
 	}
 #endif
 	return 0;
@@ -707,14 +716,14 @@ static int ovl_check_input_param(OVL_CONFIG_STRUCT *config)
 /* use noinline to reduce stack size */
 static noinline void print_layer_config_args(int module, int local_layer, OVL_CONFIG_STRUCT *ovl_cfg)
 {
-	DDPDBG("%s, layer=%d(%d), source=%s, off(x=%d, y=%d), dst(%d, %d, %d, %d),pitch=%d,",
+	DDPDBG("%s:L%d/%d,source=%s,src(%d,%d),dst(%d,%d,%dx%d),pitch=%d\n",
 		ddp_get_module_name(module), local_layer, ovl_cfg->layer,
 		(ovl_cfg->source == 0) ? "memory" : "dim", ovl_cfg->src_x, ovl_cfg->src_y,
 		ovl_cfg->dst_x, ovl_cfg->dst_y, ovl_cfg->dst_w, ovl_cfg->dst_h, ovl_cfg->src_pitch);
-	DDPDBG("fmt=%s, addr=%lx, keyEn=%d, key=%d, aen=%d, alpha=%d,",
+	DDPDBG(" fmt=%s,addr=%lx,keyEn=%d,key=%d,aen=%d,alpha=%d\n",
 		unified_color_fmt_name(ovl_cfg->fmt), ovl_cfg->addr,
 		ovl_cfg->keyEn, ovl_cfg->key, ovl_cfg->aen, ovl_cfg->alpha);
-	DDPDBG("sur_aen=%d,sur_alpha=0x%x,yuv_range=%d,sec=%d,const_bld=%d\n",
+	DDPDBG(" sur_aen=%d,sur_alpha=0x%x,yuv_range=%d,sec=%d,const_bld=%d\n",
 		ovl_cfg->sur_aen, (ovl_cfg->dst_alpha << 2) | ovl_cfg->src_alpha,
 		ovl_cfg->yuv_range, ovl_cfg->security, ovl_cfg->const_bld);
 }
@@ -806,22 +815,31 @@ static int ovl_config_l(DISP_MODULE_ENUM module, disp_ddp_path_config *pConfig, 
 	if (global_layer > TOTAL_OVL_LAYER_NUM - ovl_layer_num(module)) {
 		DDPERR("%s: %s scan error, layer_scanned=%u\n", __func__,
 		       ddp_get_module_name(module), pConfig->ovl_layer_scanned);
-		BUG();
+		WARN(1, "%s: %s scan error, layer_scanned=%u\n", __func__,
+		     ddp_get_module_name(module), pConfig->ovl_layer_scanned);
 	}
 
 	/* check if the ovl module has sec layer */
 	for (layer_id = global_layer; layer_id < (global_layer + ovl_layer_num(module)); layer_id++) {
-			if (pConfig->ovl_config[layer_id].layer_en &&
-				(pConfig->ovl_config[layer_id].security == DISP_SECURE_BUFFER))
-					has_sec_layer = 1;
+		if (layer_id >= TOTAL_OVL_LAYER_NUM)
+			continue;
+
+		if (pConfig->ovl_config[layer_id].layer_en &&
+		    (pConfig->ovl_config[layer_id].security == DISP_SECURE_BUFFER))
+				has_sec_layer = 1;
 	}
 
 	setup_ovl_sec(module, handle, has_sec_layer);
 
 	for (local_layer = 0; local_layer < ovl_layer_num(module); local_layer++, global_layer++) {
+		OVL_CONFIG_STRUCT *ovl_cfg = NULL;
 
-		OVL_CONFIG_STRUCT *ovl_cfg = &pConfig->ovl_config[global_layer];
 		pConfig->ovl_layer_scanned |= (1 << global_layer);
+
+		if (global_layer >= TOTAL_OVL_LAYER_NUM)
+			continue;
+
+		ovl_cfg = &pConfig->ovl_config[global_layer];
 
 		if (ovl_cfg->layer_en == 0)
 			continue;
@@ -1055,9 +1073,9 @@ static void ovl_printf_status(unsigned int status)
 
 static void ovl_print_ovl_rdma_status(unsigned int status)
 {
-	DDPDUMP("wram_rst_cs:0x%x,layer_greq:0x%x,out_data:0x%x,",
+	DDPDUMP(" wram_rst_cs:0x%x,layer_greq:0x%x,out_data:0x%x\n",
 		status & 0x7, (status >> 3) & 0x1, (status >> 4) & 0xffffff);
-	DDPDUMP("out_ready:0x%x,out_valid:0x%x,smi_busy:0x%x,smi_greq:0x%x\n",
+	DDPDUMP(" out_ready:0x%x,out_valid:0x%x,smi_busy:0x%x,smi_greq:0x%x\n",
 		(status >> 28) & 0x1, (status >> 29) & 0x1, (status >> 30) & 0x1,
 		(status >> 31) & 0x1);
 }
@@ -1065,19 +1083,19 @@ static void ovl_print_ovl_rdma_status(unsigned int status)
 static void ovl_dump_layer_info(int layer, unsigned long layer_offset)
 {
 	enum UNIFIED_COLOR_FMT fmt;
-	fmt =
-	    display_fmt_reg_to_unified_fmt(DISP_REG_GET_FIELD
+
+	fmt = display_fmt_reg_to_unified_fmt(DISP_REG_GET_FIELD
 					   (L_CON_FLD_CFMT, DISP_REG_OVL_L0_CON + layer_offset),
 					   DISP_REG_GET_FIELD(L_CON_FLD_BTSW,
 							      DISP_REG_OVL_L0_CON + layer_offset),
 						DISP_REG_GET_FIELD(L_CON_FLD_RGB_SWAP,
 							      DISP_REG_OVL_L0_CON + layer_offset));
 
-	DDPDUMP("layer%d: w=%d,h=%d,off(x=%d,y=%d),pitch=%d,addr=0x%x,fmt=%s,source=%s,aen=%d,alpha=%d\n",
-	     layer, DISP_REG_GET(layer_offset + DISP_REG_OVL_L0_SRC_SIZE) & 0xfff,
-	     (DISP_REG_GET(layer_offset + DISP_REG_OVL_L0_SRC_SIZE) >> 16) & 0xfff,
-	     DISP_REG_GET(layer_offset + DISP_REG_OVL_L0_OFFSET) & 0xfff,
+	DDPDUMP(" L%d:(%d,%d,%dx%d),pitch=%d,addr=0x%08x,fmt=%s,source=%s,aen=%d,alpha=%d\n",
+	     layer, DISP_REG_GET(layer_offset + DISP_REG_OVL_L0_OFFSET) & 0xfff,
 	     (DISP_REG_GET(layer_offset + DISP_REG_OVL_L0_OFFSET) >> 16) & 0xfff,
+	     DISP_REG_GET(layer_offset + DISP_REG_OVL_L0_SRC_SIZE) & 0xfff,
+	     (DISP_REG_GET(layer_offset + DISP_REG_OVL_L0_SRC_SIZE) >> 16) & 0xfff,
 	     DISP_REG_GET(layer_offset + DISP_REG_OVL_L0_PITCH) & 0xffff,
 	     DISP_REG_GET(layer_offset + DISP_REG_OVL_L0_ADDR), unified_color_fmt_name(fmt),
 	     (DISP_REG_GET_FIELD(L_CON_FLD_LARC, DISP_REG_OVL_L0_CON + layer_offset) ==
@@ -1097,7 +1115,7 @@ void ovl_dump_analysis(DISP_MODULE_ENUM module)
 	unsigned int src_on = DISP_REG_GET(DISP_REG_OVL_SRC_CON + offset);
 
 	DDPDUMP("== DISP %s ANALYSIS ==\n", ddp_get_module_name(module));
-	DDPDUMP("ovl_en=%d,layer_enable(%d,%d,%d,%d),bg(w=%d, h=%d),",
+	DDPDUMP("ovl_en=%d,layer_enable(%d,%d,%d,%d),bg(%dx%d)\n",
 		DISP_REG_GET(DISP_REG_OVL_EN + offset),
 		DISP_REG_GET(DISP_REG_OVL_SRC_CON + offset) & 0x1,
 		(DISP_REG_GET(DISP_REG_OVL_SRC_CON + offset) >> 1) & 0x1,
@@ -1124,9 +1142,9 @@ void ovl_dump_analysis(DISP_MODULE_ENUM module)
 		if (src_on & (0x1 << i))
 			ovl_dump_layer_info(i, layer_offset);
 		else
-			DDPDUMP("layer%d: disabled\n", i);
+			DDPDUMP("L%d:disabled\n", i);
 		rdma_ctrl = DISP_REG_GET(layer_offset + DISP_REG_OVL_RDMA0_CTRL);
-		DDPDUMP("ovl rdma%d status:(en=%d, fifo_used %d, GMC=0x%x)\n", i,
+		DDPDUMP(" ovl rdma%d status:(en=%d, fifo_used %d, GMC=0x%x)\n", i,
 			REG_FLD_VAL_GET(RDMA0_CTRL_FLD_RDMA_EN, rdma_ctrl),
 			REG_FLD_VAL_GET(RDMA0_CTRL_FLD_RMDA_FIFO_USED_SZ, rdma_ctrl),
 			DISP_REG_GET(layer_offset + DISP_REG_OVL_RDMA0_MEM_GMC_SETTING));
@@ -1242,7 +1260,7 @@ int ovl_partial_update(DISP_MODULE_ENUM module, unsigned int bg_w,
 
 	if ((bg_w > OVL_MAX_WIDTH) || (bg_h > OVL_MAX_HEIGHT)) {
 		DDPERR("ovl_roi,exceed OVL max size, w=%d, h=%d\n", bg_w, bg_h);
-		ASSERT(0);
+		WARN(1, "ovl_roi,exceed OVL max size, w=%d, h=%d\n", bg_w, bg_h);
 	}
 	DDPDBG("ovl%d partial update\n", module);
 	DISP_REG_SET(handle, ovl_base + DISP_REG_OVL_ROI_SIZE, bg_h << 16 | bg_w);

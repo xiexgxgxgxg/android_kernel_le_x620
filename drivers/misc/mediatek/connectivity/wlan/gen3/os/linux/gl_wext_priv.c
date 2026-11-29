@@ -1,241 +1,23 @@
 /*
+* Copyright (C) 2016 MediaTek Inc.
+*
+* This program is free software: you can redistribute it and/or modify it under the terms of the
+* GNU General Public License version 2 as published by the Free Software Foundation.
+*
+* This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+* without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+* See the GNU General Public License for more details.
+*
+* You should have received a copy of the GNU General Public License along with this program.
+* If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/*
 ** Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/os/linux/gl_wext_priv.c#8
 */
 
 /*! \file gl_wext_priv.c
     \brief This file includes private ioctl support.
-*/
-
-/*
-** Log: gl_wext_priv.c
-**
-** 08 09 2013 eason.tsai
-** [BORA00002255] [MT6630 Wi-Fi][Driver] develop
-** update ICAP support code
-**
-** 08 09 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** 1. Add new TX done result code "TX_RESULT_QUEUE_CLEARANCE"
-** 2. Fix runtime warning for wrong memory mode of kfree mgmt pool
-** 3. Fix memory dump command
-**
-** 07 24 2013 yuche.tsai
-** [BORA00002398] [MT6630][Volunteer Patch] P2P Driver Re-Design for Multiple BSS support
-** Update for Hot-Spot code.
-**
-** 07 17 2013 yuche.tsai
-** [BORA00002398] [MT6630][Volunteer Patch] P2P Driver Re-Design for Multiple BSS support
-** MT6630 P2P first connection check point 1.
-**
-** 07 04 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** Update for 1st Connection.
-**
-** 09 17 2012 cm.chang
-** [BORA00002149] [MT6630 Wi-Fi] Initial software development
-** Duplicate source from MT6620 v2.3 driver branch
-** (Davinci label: MT6620_WIFI_Driver_V2_3_120913_1942_As_MT6630_Base)
-**
-** 08 24 2012 cp.wu
-** [WCXRP00001269] [MT6620 Wi-Fi][Driver] cfg80211 porting merge back to DaVinci
-** .
-**
-** 08 24 2012 cp.wu
-** [WCXRP00001269] [MT6620 Wi-Fi][Driver] cfg80211 porting merge back to DaVinci
-** cfg80211 support merge back from ALPS.JB to DaVinci - MT6620 Driver v2.3 branch.
- *
- * 07 17 2012 yuche.tsai
- * NULL
- * Let netdev bring up.
- *
- * 06 13 2012 yuche.tsai
- * NULL
- * Update maintrunk driver.
- * Add support for driver compose assoc request frame.
- *
- * 03 20 2012 wh.su
- * [WCXRP00001153] [MT6620 Wi-Fi][Driver] Adding the get_ch_list and set_tx_power proto type function
- * [WCXRP00001202] [MT6628 Wi-Fi][FW] Adding the New PN init code
- * use return to avoid the ioctl return not supported
- *
- * 03 02 2012 terry.wu
- * NULL
- * Snc CFG80211 modification for ICS migration from branch 2.2.
- *
- * 01 16 2012 wh.su
- * [WCXRP00001170] [MT6620 Wi-Fi][Driver] Adding the related code for set/get band ioctl
- * Adding the template code for set / get band IOCTL (with ICS supplicant_6)..
- *
- * 01 05 2012 wh.su
- * [WCXRP00001153] [MT6620 Wi-Fi][Driver] Adding the get_ch_list and set_tx_power proto type function
- * Adding the related ioctl / wlan oid function to set the Tx power cfg.
- *
- * 01 02 2012 wh.su
- * [WCXRP00001153] [MT6620 Wi-Fi][Driver] Adding the get_ch_list and set_tx_power proto type function
- * Adding the proto type function for set_int set_tx_power and get int get_ch_list.
- *
- * 11 10 2011 cp.wu
- * [WCXRP00001098] [MT6620 Wi-Fi][Driver] Replace printk by DBG LOG macros in linux porting layer
- * 1. eliminaite direct calls to printk in porting layer.
- * 2. replaced by DBGLOG, which would be XLOG on ALPS platforms.
- *
- * 11 02 2011 chinghwa.yu
- * [WCXRP00000063] Update BCM CoEx design and settings
- * Fixed typo.
- *
- * 09 20 2011 chinglan.wang
- * [WCXRP00000989] [WiFi Direct] [Driver] Add a new io control API to start the formation for the sigma test.
- * .
- *
- * 07 28 2011 chinghwa.yu
- * [WCXRP00000063] Update BCM CoEx design and settings
- * Add BWCS cmd and event.
- *
- * 07 18 2011 chinghwa.yu
- * [WCXRP00000063] Update BCM CoEx design and settings[WCXRP00000612] [MT6620 Wi-Fi] [FW] CSD update SWRDD algorithm
- * Add CMD/Event for RDD and BWCS.
- *
- * 03 17 2011 chinglan.wang
- * [WCXRP00000570] [MT6620 Wi-Fi][Driver] Add Wi-Fi Protected Setup v2.0 feature
- * .
- *
- * 03 07 2011 terry.wu
- * [WCXRP00000521] [MT6620 Wi-Fi][Driver] Remove non-standard debug message
- * Toggle non-standard debug messages to comments.
- *
- * 01 27 2011 cm.chang
- * [WCXRP00000402] [MT6620 Wi-Fi][Driver] Enable MCR read/write by iwpriv by default
- * .
- *
- * 01 26 2011 wh.su
- * [WCXRP00000396] [MT6620 Wi-Fi][Driver] Support Sw Ctrl ioctl at linux
- * adding the SW cmd ioctl support, use set/get structure ioctl.
- *
- * 01 20 2011 eddie.chen
- * [WCXRP00000374] [MT6620 Wi-Fi][DRV] SW debug control
- * Adjust OID order.
- *
- * 01 20 2011 eddie.chen
- * [WCXRP00000374] [MT6620 Wi-Fi][DRV] SW debug control
- * Add Oid for sw control debug command
- *
- * 01 07 2011 cm.chang
- * [WCXRP00000336] [MT6620 Wi-Fi][Driver] Add test mode commands in normal phone operation
- * Add a new compiling option to control if MCR read/write is permitted
- *
- * 12 31 2010 cm.chang
- * [WCXRP00000336] [MT6620 Wi-Fi][Driver] Add test mode commands in normal phone operation
- * Add some iwpriv commands to support test mode operation
- *
- * 12 15 2010 george.huang
- * [WCXRP00000152] [MT6620 Wi-Fi] AP mode power saving function
- * Support set PS profile and set WMM-PS related iwpriv.
- *
- * 11 08 2010 wh.su
- * [WCXRP00000171] [MT6620 Wi-Fi][Driver] Add message check code same behavior as mt5921
- * add the message check code from mt5921.
- *
- * 10 18 2010 cp.wu
- * [WCXRP00000056] [MT6620 Wi-Fi][Driver] NVRAM implementation with Version Check
- * [WCXRP00000086] [MT6620 Wi-Fi][Driver] The mac address is all zero at android
- * complete implementation of Android NVRAM access
- *
- * 09 24 2010 cp.wu
- * [WCXRP00000056] [MT6620 Wi-Fi][Driver] NVRAM implementation with Version Check
- * correct typo for NVRAM access.
- *
- * 09 23 2010 cp.wu
- * [WCXRP00000056] [MT6620 Wi-Fi][Driver] NVRAM implementation with Version Check
- * add skeleton for NVRAM integration
- *
- * 08 04 2010 cp.wu
- * NULL
- * revert changelist #15371, efuse read/write access will be done by RF test approach
- *
- * 08 04 2010 cp.wu
- * NULL
- * add OID definitions for EFUSE read/write access.
- *
- * 07 08 2010 cp.wu
- *
- * [WPD00003833] [MT6620 and MT5931] Driver migration - move to new repository.
- *
- * 06 06 2010 kevin.huang
- * [WPD00003832][MT6620 5931] Create driver base
- * [MT6620 5931] Create driver base
- *
- * 06 01 2010 cp.wu
- * [WPD00001943]Create WiFi test driver framework on WinXP
- * enable OID_CUSTOM_MTK_WIFI_TEST for RFTest & META tool
- *
- * 05 29 2010 jeffrey.chang
- * [WPD00003826]Initial import for Linux port
- * fix private ioctl for rftest
- *
- * 04 21 2010 jeffrey.chang
- * [WPD00003826]Initial import for Linux port
- * add for private ioctl support
-**  \main\maintrunk.MT5921\32 2009-10-08 10:33:25 GMT mtk01090
-**  Avoid accessing private data of net_device directly. Replace with netdev_priv(). Add more checking for input
-**  parameters and pointers.
-**  \main\maintrunk.MT5921\31 2009-09-29 16:46:21 GMT mtk01090
-**  Remove unused functions
-**  \main\maintrunk.MT5921\30 2009-09-29 14:46:47 GMT mtk01090
-**  Fix compile warning
-**  \main\maintrunk.MT5921\29 2009-09-29 14:28:48 GMT mtk01090
-**  Fix compile warning
-**  \main\maintrunk.MT5921\28 2009-09-28 22:21:38 GMT mtk01090
-**  Refine lines to suppress compile warning
-**  \main\maintrunk.MT5921\27 2009-09-28 20:19:14 GMT mtk01090
-**  Add private ioctl to carry OID structures. Restructure public/private ioctl interfaces to Linux kernel.
-**  \main\maintrunk.MT5921\26 2009-08-18 22:56:53 GMT mtk01090
-**  Add Linux SDIO (with mmc core) support.
-**  Add Linux 2.6.21, 2.6.25, 2.6.26.
-**  Fix compile warning in Linux.
-**  \main\maintrunk.MT5921\25 2009-05-07 22:26:15 GMT mtk01089
-**  Add mandatory and private IO control for Linux BWCS
-**  \main\maintrunk.MT5921\24 2009-04-29 10:07:05 GMT mtk01088
-**  fixed the compiling error at linux
-**  \main\maintrunk.MT5921\23 2009-04-24 09:09:45 GMT mtk01088
-**  mark the code not used at linux supplicant v0.6.7
-**  \main\maintrunk.MT5921\22 2008-11-24 21:03:51 GMT mtk01425
-**  1. Add PTA_ENABLED flag
-**  \main\maintrunk.MT5921\21 2008-08-29 14:55:59 GMT mtk01088
-**  adjust the code for meet the coding style, and add assert check
-**  \main\maintrunk.MT5921\20 2008-07-16 15:23:20 GMT mtk01104
-**  Support GPIO2 mode
-**  \main\maintrunk.MT5921\19 2008-07-15 17:43:11 GMT mtk01084
-**  modify variable name
-**  \main\maintrunk.MT5921\18 2008-07-14 14:37:58 GMT mtk01104
-**  Add exception handle about length in function priv_set_struct()
-**  \main\maintrunk.MT5921\17 2008-07-14 13:55:32 GMT mtk01104
-**  Support PRIV_CMD_BT_COEXIST
-**  \main\maintrunk.MT5921\16 2008-07-09 00:20:15 GMT mtk01461
-**  Add priv oid to support WMM_PS_TEST
-**  \main\maintrunk.MT5921\15 2008-06-02 11:15:22 GMT mtk01461
-**  Update after wlanoidSetPowerMode changed
-**  \main\maintrunk.MT5921\14 2008-05-30 19:31:07 GMT mtk01461
-**  Add IOCTL for Power Mode
-**  \main\maintrunk.MT5921\13 2008-05-30 18:57:15 GMT mtk01461
-**  Not use wlanoidSetCSUMOffloadForLinux()
-**  \main\maintrunk.MT5921\12 2008-05-30 15:13:18 GMT mtk01084
-**  rename wlanoid
-**  \main\maintrunk.MT5921\11 2008-05-29 14:16:31 GMT mtk01084
-**  rename for wlanoidSetBeaconIntervalForLinux
-**  \main\maintrunk.MT5921\10 2008-04-17 23:06:37 GMT mtk01461
-**  Add iwpriv support for AdHocMode setting
-**  \main\maintrunk.MT5921\9 2008-03-31 21:00:55 GMT mtk01461
-**  Add priv IOCTL for VOIP setting
-**  \main\maintrunk.MT5921\8 2008-03-31 13:49:43 GMT mtk01461
-**  Add priv ioctl to turn on / off roaming
-**  \main\maintrunk.MT5921\7 2008-03-26 15:35:14 GMT mtk01461
-**  Add CSUM offload priv ioctl for Linux
-**  \main\maintrunk.MT5921\6 2008-03-11 14:50:59 GMT mtk01461
-**  Unify priv ioctl
-**  \main\maintrunk.MT5921\5 2007-11-06 19:32:30 GMT mtk01088
-**  add WPS code
-**  \main\maintrunk.MT5921\4 2007-10-30 12:01:39 GMT MTK01425
-**  1. Update wlanQueryInformation and wlanSetInformation
 */
 
 /*******************************************************************************
@@ -764,7 +546,7 @@ batchConvertResult(IN P_EVENT_BATCH_RESULT_T prEventBatchResult,
 			freq = batchChannelNum2Freq(prEntry->ucFreq);
 			nsize3 =
 			    kalSnprintf(text3, TMP_TEXT_LEN_L,
-					"freq=%lu\nlevel=%d\ndist=%lu\ndistSd=%lu\n====\n", freq,
+					"freq=%u\nlevel=%d\ndist=%u\ndistSd=%u\n====\n", freq,
 					prEntry->cRssi, prEntry->u4Dist, prEntry->u4Distsd);
 
 			nsize = nsize1 + nsize2 + nsize3;
@@ -802,7 +584,7 @@ batchConvertResult(IN P_EVENT_BATCH_RESULT_T prEventBatchResult,
 
 short_buf:
 	DBGLOG(SCN, TRACE,
-	       "Short buffer issue! %d > %d, %s\n", u4MaxBufferLen + (nsize - nleft), u4MaxBufferLen, pvBuffer);
+	       "Short buffer issue! %u > %u, %s\n", u4MaxBufferLen + (nsize - nleft), u4MaxBufferLen, (PCHAR)pvBuffer);
 	return WLAN_STATUS_INVALID_LENGTH;
 }
 #endif
@@ -885,9 +667,8 @@ priv_set_int(IN struct net_device *prNetDev,
 		prNdisReq = (P_NDIS_TRANSPORT_STRUCT) &aucOidBuf[0];
 
 		if (pu4IntBuf[1] == PRIV_CMD_TEST_MAGIC_KEY) {
-			if (pu4IntBuf[2] == PRIV_CMD_TEST_MAGIC_KEY) {
+			if (pu4IntBuf[2] == PRIV_CMD_TEST_MAGIC_KEY)
 				prGlueInfo->fgMcrAccessAllowed = TRUE;
-			}
 			status = 0;
 			break;
 		}
@@ -994,7 +775,7 @@ priv_set_int(IN struct net_device *prNetDev,
 	case PRIV_CUSTOM_BWCS_CMD:
 
 		DBGLOG(REQ, INFO,
-		       "pu4IntBuf[1] = %x, size of PTA_IPC_T = %d.\n", pu4IntBuf[1], sizeof(PARAM_PTA_IPC_T));
+		       "pu4IntBuf[1] = %x, size of PTA_IPC_T = %zu.\n", pu4IntBuf[1], sizeof(PARAM_PTA_IPC_T));
 
 		prPtaIpc = (P_PTA_IPC_T) aucOidBuf;
 		prPtaIpc->u.aucBTPParams[0] = (UINT_8) (pu4IntBuf[1] >> 24);
@@ -1024,7 +805,7 @@ priv_set_int(IN struct net_device *prNetDev,
 
 	case PRIV_CMD_BAND_CONFIG:
 		{
-			DBGLOG(INIT, INFO, "CMD set_band = %lu\n", (UINT_32) pu4IntBuf[1]);
+			DBGLOG(INIT, INFO, "CMD set_band = %u\n", (UINT_32) pu4IntBuf[1]);
 		}
 		break;
 
@@ -1102,7 +883,6 @@ priv_get_int(IN struct net_device *prNetDev,
 	UINT_32 u4BufLen = 0;
 	int status = 0;
 	P_NDIS_TRANSPORT_STRUCT prNdisReq;
-	INT_32 ch[50];
 
 	ASSERT(prNetDev);
 	ASSERT(prIwReqInfo);
@@ -1228,34 +1008,21 @@ priv_get_int(IN struct net_device *prNetDev,
 	switch (u4SubCmd) {
 	case PRIV_CMD_GET_CH_LIST:
 		{
-			UINT_16 i, j = 0;
-			UINT_8 NumOfChannel = 50;
+			UINT_8 ucNumOfChannel, i;
 			UINT_8 ucMaxChannelNum = 50;
 			RF_CHANNEL_INFO_T aucChannelList[50];
+			INT_32 ch[50];
 
-			DBGLOG(RLM, INFO, "Domain: Query Channel List.\n");
-			kalGetChannelList(prGlueInfo, BAND_NULL, ucMaxChannelNum, &NumOfChannel, aucChannelList);
-			if (NumOfChannel > 50)
-				NumOfChannel = 50;
+			kalGetChannelList(prGlueInfo, BAND_NULL, ucMaxChannelNum, &ucNumOfChannel, aucChannelList);
+			DBGLOG(RLM, INFO, "PRIV_CMD_GET_CH_LIST: return %d channels\n", ucNumOfChannel);
+			if (ucNumOfChannel > 50)
+				ucNumOfChannel = 50;
 
-			if (kalIsAPmode(prGlueInfo)) {
-				for (i = 0; i < NumOfChannel; i++) {
-					if ((aucChannelList[i].ucChannelNum <= 13) ||
-					    (aucChannelList[i].ucChannelNum == 36
-					     || aucChannelList[i].ucChannelNum == 40
-					     || aucChannelList[i].ucChannelNum == 44
-					     || aucChannelList[i].ucChannelNum == 48)) {
-						ch[j] = (INT_32) aucChannelList[i].ucChannelNum;
-						j++;
-					}
-				}
-			} else {
-				for (j = 0; j < NumOfChannel; j++)
-					ch[j] = (INT_32) aucChannelList[j].ucChannelNum;
-			}
+			for (i = 0; i < ucNumOfChannel; i++)
+				ch[i] = (INT_32) aucChannelList[i].ucChannelNum;
 
-			prIwReqData->data.length = j;
-			if (copy_to_user(prIwReqData->data.pointer, ch, NumOfChannel * sizeof(INT_32)))
+			prIwReqData->data.length = ucNumOfChannel;
+			if (copy_to_user(prIwReqData->data.pointer, ch, ucNumOfChannel * sizeof(INT_32)))
 				return -EFAULT;
 			else
 				return status;
@@ -1394,7 +1161,6 @@ priv_get_ints(IN struct net_device *prNetDev,
 	UINT_32 u4SubCmd;
 	P_GLUE_INFO_T prGlueInfo;
 	int status = 0;
-	INT_32 ch[50];
 
 	ASSERT(prNetDev);
 	ASSERT(prIwReqInfo);
@@ -1409,20 +1175,21 @@ priv_get_ints(IN struct net_device *prNetDev,
 	switch (u4SubCmd) {
 	case PRIV_CMD_GET_CH_LIST:
 		{
-			UINT_16 i;
-			UINT_8 NumOfChannel = 50;
+			UINT_8 ucNumOfChannel, i;
 			UINT_8 ucMaxChannelNum = 50;
 			RF_CHANNEL_INFO_T aucChannelList[50];
+			INT_32 ch[50];
 
-			kalGetChannelList(prGlueInfo, BAND_NULL, ucMaxChannelNum, &NumOfChannel, aucChannelList);
-			if (NumOfChannel > 50)
-				NumOfChannel = 50;
+			kalGetChannelList(prGlueInfo, BAND_NULL, ucMaxChannelNum, &ucNumOfChannel, aucChannelList);
+			DBGLOG(RLM, INFO, "PRIV_CMD_GET_CH_LIST: return %d channels\n", ucNumOfChannel);
+			if (ucNumOfChannel > 50)
+				ucNumOfChannel = 50;
 
-			for (i = 0; i < NumOfChannel; i++)
+			for (i = 0; i < ucNumOfChannel; i++)
 				ch[i] = (INT_32) aucChannelList[i].ucChannelNum;
 
-			prIwReqData->data.length = NumOfChannel;
-			if (copy_to_user(prIwReqData->data.pointer, ch, NumOfChannel * sizeof(INT_32)))
+			prIwReqData->data.length = ucNumOfChannel;
+			if (copy_to_user(prIwReqData->data.pointer, ch, ucNumOfChannel * sizeof(INT_32)))
 				return -EFAULT;
 			else
 				return status;
@@ -1648,19 +1415,16 @@ priv_get_struct(IN struct net_device *prNetDev,
 
 	kalMemZero(&aucOidBuf[0], sizeof(aucOidBuf));
 
-	ASSERT(prNetDev);
-	ASSERT(prIwReqData);
 	if (!prNetDev || !prIwReqData) {
-		DBGLOG(REQ, INFO, "priv_get_struct(): invalid param(0x%p, 0x%p)\n", prNetDev, prIwReqData);
+		DBGLOG(REQ, ERROR, "priv_get_struct(): invalid param(0x%p, 0x%p)\n", prNetDev, prIwReqData);
 		return -EINVAL;
 	}
 
 	u4SubCmd = (UINT_32) prIwReqData->data.flags;
 	prGlueInfo = *((P_GLUE_INFO_T *) netdev_priv(prNetDev));
-	ASSERT(prGlueInfo);
 	if (!prGlueInfo) {
-		DBGLOG(REQ, INFO, "priv_get_struct(): invalid prGlueInfo(0x%p, 0x%p)\n",
-				   prNetDev, *((P_GLUE_INFO_T *) netdev_priv(prNetDev)));
+		DBGLOG(REQ, ERROR, "priv_get_struct(): invalid prGlueInfo(0x%p, 0x%p)\n",
+		       prNetDev, *((P_GLUE_INFO_T *) netdev_priv(prNetDev)));
 		return -EINVAL;
 	}
 #if 0
@@ -1704,7 +1468,7 @@ priv_get_struct(IN struct net_device *prNetDev,
 		pu4IntBuf = (PUINT_32) prIwReqData->data.pointer;
 		prNdisReq = (P_NDIS_TRANSPORT_STRUCT) &aucOidBuf[0];
 
-		if (prIwReqData->data.length > (sizeof(aucOidBuf) - OFFSET_OF(NDIS_TRANSPORT_STRUCT, ndisOidContent))) {
+		if (prIwReqData->data.length > sizeof(prNdisReq->ndisOidContent)) {
 			DBGLOG(REQ, INFO, "priv_get_struct() exceeds length limit\n");
 			return -EFAULT;
 		}
@@ -1731,7 +1495,7 @@ priv_get_struct(IN struct net_device *prNetDev,
 		}
 		return 0;
 	default:
-		DBGLOG(REQ, WARN, "get struct cmd:0x%lx\n", u4SubCmd);
+		DBGLOG(REQ, WARN, "get struct cmd:0x%x\n", u4SubCmd);
 		return -EOPNOTSUPP;
 	}
 }				/* priv_get_struct */
@@ -1796,7 +1560,7 @@ priv_set_ndis(IN struct net_device *prNetDev, IN NDIS_TRANSPORT_STRUCT * prNdisR
 
 	if (prWlanReqEntry->fgSetBufLenChecking) {
 		if (prNdisReq->inNdisOidlength != prWlanReqEntry->u4InfoBufLen) {
-			DBGLOG(REQ, WARN, "Set %s: Invalid length (current=%ld, needed=%ld)\n",
+			DBGLOG(REQ, WARN, "Set %s: Invalid length (current=%u, needed=%u)\n",
 					   prWlanReqEntry->pucOidName,
 					   prNdisReq->inNdisOidlength, prWlanReqEntry->u4InfoBufLen);
 
@@ -2385,99 +2149,6 @@ typedef struct priv_driver_cmd_s {
 	int total_len;
 } priv_driver_cmd_t;
 
-int priv_driver_set_dbg_level(IN struct net_device *prNetDev, IN char *pcCommand, IN int i4TotalLen)
-{
-	P_GLUE_INFO_T prGlueInfo = NULL;
-	INT_32 i4BytesWritten = 0;
-	INT_32 i4Argc = 0;
-	PCHAR apcArgv[WLAN_CFG_ARGV_MAX];
-	UINT_32 u4DbgIdx, u4DbgMask;
-	BOOLEAN fgIsCmdAccept = FALSE;
-	INT_32 u4Ret = 0;
-
-	ASSERT(prNetDev);
-	if (FALSE == GLUE_CHK_PR2(prNetDev, pcCommand))
-		return -1;
-	prGlueInfo = *((P_GLUE_INFO_T *) netdev_priv(prNetDev));
-
-	DBGLOG(REQ, LOUD, "command is %s\n", pcCommand);
-	wlanCfgParseArgument(pcCommand, &i4Argc, apcArgv);
-	DBGLOG(REQ, LOUD, "argc is %i\n", i4Argc);
-
-	if (i4Argc >= 3) {
-		/* u4DbgIdx = kalStrtoul(apcArgv[1], NULL, 0);
-		u4DbgMask = kalStrtoul(apcArgv[2], NULL, 0); */
-		u4Ret = kalkStrtou32(apcArgv[1], 0, &u4DbgIdx);
-		if (u4Ret)
-			DBGLOG(REQ, LOUD, "parse apcArgv error u4Ret=%d\n", u4Ret);
-		u4Ret = kalkStrtou32(apcArgv[2], 0, &u4DbgMask);
-		if (u4Ret)
-			DBGLOG(REQ, LOUD, "parse apcArgv error u4Ret=%d\n", u4Ret);
-
-		/* DBG level special control */
-		if (u4DbgIdx == 0xFFFFFFFF) {
-			fgIsCmdAccept = TRUE;
-			wlanSetDebugLevel(DBG_ALL_MODULE_IDX, u4DbgMask);
-			i4BytesWritten =
-			    snprintf(pcCommand, i4TotalLen,
-				     "Set ALL DBG module log level to [0x%02x]!", (UINT_8) u4DbgMask);
-		} else if (u4DbgIdx == 0xFFFFFFFE) {
-			fgIsCmdAccept = TRUE;
-			wlanDebugInit();
-			i4BytesWritten = snprintf(pcCommand, i4TotalLen, "Reset ALL DBG module log level to DEFAULT!");
-		} else if (u4DbgIdx < DBG_MODULE_NUM) {
-			fgIsCmdAccept = TRUE;
-			wlanSetDebugLevel(u4DbgIdx, u4DbgMask);
-			i4BytesWritten =
-			    snprintf(pcCommand, i4TotalLen,
-				     "Set DBG module[%u] log level to [0x%02x]!", u4DbgIdx, (UINT_8) u4DbgMask);
-		}
-	}
-
-	if (!fgIsCmdAccept)
-		i4BytesWritten = snprintf(pcCommand, i4TotalLen, "Set DBG module log level failed!");
-
-	return i4BytesWritten;
-
-}				/* priv_driver_set_sw_ctrl */
-
-int priv_driver_get_dbg_level(IN struct net_device *prNetDev, IN char *pcCommand, IN int i4TotalLen)
-{
-	INT_32 i4BytesWritten = 0;
-	INT_32 i4Argc = 0;
-	PCHAR apcArgv[WLAN_CFG_ARGV_MAX];
-	UINT_32 u4DbgIdx, u4DbgMask;
-	BOOLEAN fgIsCmdAccept = FALSE;
-	INT_32 u4Ret = 0;
-
-	ASSERT(prNetDev);
-	if (FALSE == GLUE_CHK_PR2(prNetDev, pcCommand))
-		return -1;
-
-	DBGLOG(REQ, LOUD, "command is %s\n", pcCommand);
-	wlanCfgParseArgument(pcCommand, &i4Argc, apcArgv);
-	DBGLOG(REQ, LOUD, "argc is %i\n", i4Argc);
-
-	if (i4Argc >= 2) {
-		/* u4DbgIdx = kalStrtoul(apcArgv[1], NULL, 0); */
-		u4Ret = kalkStrtou32(apcArgv[1], 0, &u4DbgIdx);
-		if (u4Ret)
-			DBGLOG(REQ, LOUD, "parse apcArgv error u4Ret=%d\n", u4Ret);
-
-		if (wlanGetDebugLevel(u4DbgIdx, &u4DbgMask) == WLAN_STATUS_SUCCESS) {
-			fgIsCmdAccept = TRUE;
-			i4BytesWritten =
-			    snprintf(pcCommand, i4TotalLen,
-				     "Get DBG module[%u] log level => [0x%02x]!", u4DbgIdx, (UINT_8) u4DbgMask);
-		}
-	}
-
-	if (!fgIsCmdAccept)
-		i4BytesWritten = snprintf(pcCommand, i4TotalLen, "Get DBG module log level failed!");
-
-	return i4BytesWritten;
-
-}				/* priv_driver_get_sw_ctrl */
 
 static int priv_driver_get_sw_ctrl(IN struct net_device *prNetDev, IN char *pcCommand, IN int i4TotalLen)
 {
@@ -3368,7 +3039,7 @@ INT_32 priv_driver_cmds(IN struct net_device *prNetDev, IN PCHAR pcCommand, IN I
 		} else if (strnicmp(pcCommand, CMD_MIRACAST, strlen(CMD_MIRACAST)) == 0) {
 			i4BytesWritten = priv_driver_set_miracast(prNetDev, pcCommand, i4TotalLen);
 		}
-		/* Mediatek private command  */
+		/* Mediatek private command */
 		else if (strnicmp(pcCommand, CMD_SET_SW_CTRL, strlen(CMD_SET_SW_CTRL)) == 0) {
 			i4BytesWritten = priv_driver_set_sw_ctrl(prNetDev, pcCommand, i4TotalLen);
 		} else if (strnicmp(pcCommand, CMD_GET_SW_CTRL, strlen(CMD_GET_SW_CTRL)) == 0) {
@@ -3381,10 +3052,6 @@ INT_32 priv_driver_cmds(IN struct net_device *prNetDev, IN PCHAR pcCommand, IN I
 			i4BytesWritten = priv_driver_set_chip_config(prNetDev, pcCommand, i4TotalLen);
 		} else if (strnicmp(pcCommand, CMD_GET_CHIP, strlen(CMD_GET_CHIP)) == 0) {
 			i4BytesWritten = priv_driver_get_chip_config(prNetDev, pcCommand, i4TotalLen);
-		} else if (strnicmp(pcCommand, CMD_SET_DBG_LEVEL, strlen(CMD_SET_DBG_LEVEL)) == 0) {
-			i4BytesWritten = priv_driver_set_dbg_level(prNetDev, pcCommand, i4TotalLen);
-		} else if (strnicmp(pcCommand, CMD_GET_DBG_LEVEL, strlen(CMD_GET_DBG_LEVEL)) == 0) {
-			i4BytesWritten = priv_driver_get_dbg_level(prNetDev, pcCommand, i4TotalLen);
 		}
 #if CFG_SUPPORT_BATCH_SCAN
 		else if (strnicmp(pcCommand, CMD_BATCH_SET, strlen(CMD_BATCH_SET)) == 0) {
@@ -3452,7 +3119,7 @@ INT_32 priv_driver_cmds(IN struct net_device *prNetDev, IN PCHAR pcCommand, IN I
 
 		if (i4BytesWritten >= i4TotalLen) {
 			DBGLOG(REQ, INFO,
-			       "%s: i4BytesWritten %d > i4TotalLen < %d\n", __func__, i4BytesWritten, i4TotalLen);
+			       "%s: i4BytesWritten %d >= i4TotalLen %d\n", __func__, i4BytesWritten, i4TotalLen);
 			i4BytesWritten = i4TotalLen;
 		} else {
 			pcCommand[i4BytesWritten] = '\0';
@@ -3497,16 +3164,16 @@ int priv_support_driver_cmd(IN struct net_device *prNetDev, IN OUT struct ifreq 
 	}
 
 	if (copy_from_user(priv_cmd, prReq->ifr_data, sizeof(priv_driver_cmd_t))) {
-		DBGLOG(REQ, INFO, "%s: copy_from_user fail\n", __func__);
+		DBGLOG(REQ, ERROR, "%s: copy_from_user fail\n", __func__);
 		ret = -EFAULT;
 		goto exit;
 	}
 
 	i4TotalLen = priv_cmd->total_len;
 
-	if (i4TotalLen <= 0) {
+	if (i4TotalLen <= 0 || i4TotalLen > PRIV_CMD_SIZE) {
 		ret = -EINVAL;
-		DBGLOG(REQ, INFO, "%s: i4TotalLen invalid\n", __func__);
+		DBGLOG(REQ, ERROR, "%s: invalid i4TotalLen %d\n", __func__, i4TotalLen);
 		goto exit;
 	}
 
@@ -3517,8 +3184,8 @@ int priv_support_driver_cmd(IN struct net_device *prNetDev, IN OUT struct ifreq 
 	i4BytesWritten = priv_driver_cmds(prNetDev, pcCommand, i4TotalLen);
 
 	if (i4BytesWritten < 0) {
-		DBGLOG(REQ, INFO, "%s: command %s failed; Written is %d\n",
-			__func__, pcCommand, i4BytesWritten);
+		DBGLOG(REQ, ERROR, "%s: command %s failed, i4BytesWritten %d\n",
+		       __func__, pcCommand, i4BytesWritten);
 		ret = -EFAULT;
 	}
 

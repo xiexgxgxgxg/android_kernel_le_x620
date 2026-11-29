@@ -932,7 +932,6 @@ static void lcm_update(unsigned int x, unsigned int y,
 
 static unsigned int lcm_compare_id(void)
 {
-	unsigned char buffer[2];
 	unsigned int array[16]; 
 
 	array[0] = 0x00023700;// return byte number

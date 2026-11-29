@@ -1,4 +1,18 @@
 /*
+* Copyright (C) 2016 MediaTek Inc.
+*
+* This program is free software: you can redistribute it and/or modify it under the terms of the
+* GNU General Public License version 2 as published by the Free Software Foundation.
+*
+* This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+* without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+* See the GNU General Public License for more details.
+*
+* You should have received a copy of the GNU General Public License along with this program.
+* If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/*
 ** Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/mgmt/aaa_fsm.c#3 $
 */
 
@@ -6,215 +20,6 @@
     \brief  This file defines the FSM for AAA MODULE.
 
     This file defines the FSM for AAA MODULE.
-*/
-
-/*
-** Log: aaa_fsm.c $
-**
-** 10 08 2013 yuche.tsai
-** [ALPS01065606] [Volunteer Patch][MT6630][Wi-Fi Direct][Driver] MT6630 Wi-Fi Direct Driver Patch
-** Update Wi-Fi Direct Source.
-**
-** 08 27 2013 yuche.tsai
-** [BORA00002761] [MT6630][Wi-Fi Direct][Driver] Group Interface formation
-** Fix possible ASSERT error under Hot-Spot mode.
-**
-** 08 22 2013 yuche.tsai
-** [BORA00002761] [MT6630][Wi-Fi Direct][Driver] Group Interface formation
-** Fix Wi-Fi Direct Bug.
-**
-** 07 30 2013 yuche.tsai
-** [BORA00002398] [MT6630][Volunteer Patch] P2P Driver Re-Design for Multiple BSS support
-** Temp fix Hot-spot data path issue.
-**
-** 07 30 2013 yuche.tsai
-** [BORA00002398] [MT6630][Volunteer Patch] P2P Driver Re-Design for Multiple BSS support
-** Driver update for Hot-Spot mode.
-**
-** 03 29 2013 cp.wu
-** [BORA00002227] [MT6630 Wi-Fi][Driver] Update for Makefile and HIFSYS modifications
-** 1. remove unused HIF definitions
-** 2. enable NDIS 5.1 build success
-**
-** 03 29 2013 wh.su
-** [BORA00002446] [MT6630] [Wi-Fi] [Driver] Update the security function code
-** Do more sta record free mechanism check
-** remove non-used code
-**
-** 03 28 2013 wh.su
-** [BORA00002446] [MT6630] [Wi-Fi] [Driver] Update the security function code
-** remove the sta_record at some condition:
-** 1. No reply auth
-** 2. auth fail
-**
-** 03 12 2013 tsaiyuan.hsu
-** [BORA00002222] MT6630 unified MAC RXM
-** remove hif_rx_hdr usage.
-**
-** 03 12 2013 tsaiyuan.hsu
-** [BORA00002222] MT6630 unified MAC RXM
-** add rx data and management processing.
-**
-** 02 27 2013 yuche.tsai
-** [BORA00002398] [MT6630][Volunteer Patch] P2P Driver Re-Design for Multiple BSS support
-** Add aaa_fsm.c, p2p_ie.c, fix compile warning & error.
-**
-** 02 27 2013 yuche.tsai
-** [BORA00002398] [MT6630][Volunteer Patch] P2P Driver Re-Design for Multiple BSS support
-** Add new code, fix compile warning.
-**
-** 02 19 2013 cp.wu
-** [BORA00002227] [MT6630 Wi-Fi][Driver] Update for Makefile and HIFSYS modifications
-** take use of GET_BSS_INFO_BY_INDEX() and MAX_BSS_INDEX macros
-** for correctly indexing of BSS-INFO pointers
-**
-** 01 22 2013 cp.wu
-** [BORA00002253] [MT6630 Wi-Fi][Driver][Firmware] Add NLO and timeout mechanism to SCN module
-** modification for ucBssIndex migration
-**
-** 09 17 2012 cm.chang
-** [BORA00002149] [MT6630 Wi-Fi] Initial software development
-** Duplicate source from MT6620 v2.3 driver branch
-** (Davinci label: MT6620_WIFI_Driver_V2_3_120913_1942_As_MT6630_Base)
-**
-** 08 24 2012 yuche.tsai
-** [WCXRP00001119] [Volunteer Patch][WiFi Direct][Driver] Connection Policy Set for WFD SIGMA test
-** Bug fix for Assoc Req rx check len.
- *
- * 07 17 2012 yuche.tsai
- * NULL
- * Compile no error before trial run.
- *
- * 06 13 2012 yuche.tsai
- * NULL
- * Update maintrunk driver.
- * Add support for driver compose assoc request frame.
- *
- * 03 02 2012 terry.wu
- * NULL
- * Sync CFG80211 modification from branch 2,2.
- *
- * 02 22 2012 yuche.tsai
- * NULL
- * Solve sigma test 5.1.3 issue, assoc response should have P2P IE.
- *
- * 12 02 2011 yuche.tsai
- * NULL
- * Resolve inorder issue under AP mode.
- *
- * data frame may TX before assoc response frame.
- *
- * 11 18 2011 yuche.tsai
- * NULL
- * CONFIG P2P support RSSI query, default turned off.
- *
- * 06 17 2011 terry.wu
- * NULL
- * Add BoW 11N support.
- *
- * 06 02 2011 eddie.chen
- * [WCXRP00000759] [MT6620 Wi-Fi][DRV] Update RCPI in AAA
- * Update RCPI when receiving Assoc request.
- *
- * 04 21 2011 terry.wu
- * [WCXRP00000674] [MT6620 Wi-Fi][Driver] Refine AAA authSendAuthFrame
- * Add network type parameter to authSendAuthFrame.
- *
- * 04 15 2011 chinghwa.yu
- * [WCXRP00000065] Update BoW design and settings
- * Add BOW short range mode.
- *
- * 04 09 2011 chinghwa.yu
- * [WCXRP00000065] Update BoW design and settings
- * Change Link connection event procedure and change skb length check to 1512 bytes.
- *
- * 03 09 2011 wh.su
- * [WCXRP00000530] [MT6620 Wi-Fi] [Driver] skip doing p2pRunEventAAAComplete after send assoc response Tx Done
- * Skip to call p2pRunEventAAAComplete to avoid indicate STA connect twice.
- *
- * 03 04 2011 terry.wu
- * [WCXRP00000515] [MT6620 Wi-Fi][Driver] Surpress compiler warning which is identified by GNU compiler collection
- * Remove unused variable.
- *
- * 02 16 2011 yuche.tsai
- * [WCXRP00000429] [Volunteer Patch][MT6620][Driver] Hot Spot Client Limit Issue
- * Add more check after RX assoc frame under Hot-Spot mode.
- *
- * 02 09 2011 yuche.tsai
- * [WCXRP00000429] [Volunteer Patch][MT6620][Driver] Hot Spot Client Limit Issue
- * Fix Client Limit Issue.
- *
- * 01 25 2011 yuche.tsai
- * [WCXRP00000388] [Volunteer Patch][MT6620][Driver/Fw] change Station Type in station record.
- * Change Station Type in Station Record, Modify MACRO definition for getting station type & network type index & Role.
- *
- * 01 15 2011 puff.wen
- * NULL
- * [On behalf of Frog] Add CFG_ENABLE_WIFI_DIRECT to p2pRunEventAAAComplete
- *
- * 01 14 2011 yuche.tsai
- * [WCXRP00000352] [Volunteer Patch][MT6620][Driver] P2P Statsion Record Client List Issue
- * Modify AAA flow according to CM's comment.
- *
- * 09 03 2010 kevin.huang
- * NULL
- * Refine #include sequence and solve recursive/nested #include issue
- *
- * 08 29 2010 yuche.tsai
- * NULL
- * Fix Compile warning, type cast from UINT_32 to UINT_16.
- *
- * 08 26 2010 yuche.tsai
- * NULL
- * In P2P AT GO test mode under WinXP, we would not indicate connected event to host.
- *
- * 08 24 2010 cm.chang
- * NULL
- * Support RLM initail channel of Ad-hoc, P2P and BOW
- *
- * 08 23 2010 chinghwa.yu
- * NULL
- * Update for BOW.
- *
- * 08 20 2010 kevin.huang
- * NULL
- * Modify AAA Module for changing STA STATE 3 at p2p/bowRunEventAAAComplete()
- *
- * 08 17 2010 yuche.tsai
- * NULL
- * Fix bug while enabling P2P GO.
- *
- * 08 16 2010 kevin.huang
- * NULL
- * Refine AAA functions
- *
- * 07 08 2010 cp.wu
- *
- * [WPD00003833] [MT6620 and MT5931] Driver migration - move to new repository.
- *
- * 06 21 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * refine TX-DONE callback.
- *
- * 06 21 2010 yuche.tsai
- * [WPD00003839][MT6620 5931][P2P] Feature migration
- * modify due to P2P functino call prototype change.
- *
- * 06 17 2010 yuche.tsai
- * [WPD00003839][MT6620 5931][P2P] Feature migration
- * First draft for migration P2P FSM from FW to Driver.
- *
- * 04 02 2010 kevin.huang
- * [BORA00000603][WIFISYS] [New Feature] AAA Module Support
- * Modify CFG flags
- *
- * 02 26 2010 kevin.huang
- * [BORA00000603][WIFISYS] [New Feature] AAA Module Support
- * add support of Driver STA_RECORD_T activation
- *
- * 02 04 2010 kevin.huang
- * [BORA00000603][WIFISYS] [New Feature] AAA Module Support
- * Add AAA Module Support, Revise Net Type to Net Type Index for array lookup
 */
 
 /*******************************************************************************
@@ -393,6 +198,8 @@ VOID aaaFsmRunEventRxAuth(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRfb)
 	do {
 		prAuthFrame = (P_WLAN_AUTH_FRAME_T) prSwRfb->pvHeader;
 
+		DBGLOG(AAA, INFO, "Recv Auth from [" MACSTR "]\n", MAC2STR(prAuthFrame->aucSrcAddr));
+
 #if CFG_ENABLE_WIFI_DIRECT
 		prBssInfo = p2pFuncBSSIDFindBssInfo(prAdapter, prAuthFrame->aucBSSID);
 
@@ -414,9 +221,9 @@ VOID aaaFsmRunEventRxAuth(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRfb)
 						fgReplyAuth = p2pFuncValidateAuth(prAdapter,
 										  prBssInfo,
 										  prSwRfb, &prStaRec, &u2StatusCode);
-					} else {
+					} else
 						fgReplyAuth = TRUE;
-					}
+
 					break;
 				}
 			}
@@ -448,10 +255,9 @@ VOID aaaFsmRunEventRxAuth(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRfb)
 						fgReplyAuth =
 						    bowValidateAuth(prAdapter, prSwRfb, &prStaRec, &u2StatusCode);
 
-					} else {
-
+					} else
 						fgReplyAuth = TRUE;
-					}
+
 					/* TODO(Kevin): Allocate a STA_RECORD_T for new client */
 					break;
 				}
@@ -532,7 +338,6 @@ WLAN_STATUS aaaFsmRunEventRxAssoc(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRf
 
 		/* 4 <1> Check if we have the STA_RECORD_T for incoming Assoc Req */
 		prStaRec = cnmGetStaRecByIndex(prAdapter, prSwRfb->ucStaRecIdx);
-
 		if (!prStaRec) {
 			nicRxMgmtNoWTBLHandling(prAdapter, prSwRfb);
 			prStaRec = prSwRfb->prStaRec;
@@ -540,11 +345,16 @@ WLAN_STATUS aaaFsmRunEventRxAssoc(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRf
 		/* We should have the corresponding Sta Record. */
 		if (!prStaRec || !prStaRec->fgIsInUse) {
 			/* Not to reply association response with failure code due to lack of STA_REC */
+			DBGLOG(AAA, ERROR, "Recv Assoc Req w/o corresponding StaRec, wlanIdx[%d]\n",
+			prSwRfb->ucWlanIdx);
 			break;
 		}
 
 		if (!IS_CLIENT_STA(prStaRec))
 			break;
+
+		DBGLOG(AAA, INFO, "Recv Assoc Req from [" MACSTR "], eAuthAssocState: %d\n",
+		       MAC2STR(prStaRec->aucMacAddr), prStaRec->eAuthAssocState);
 
 		if (prStaRec->ucStaState == STA_STATE_3) {
 			/* Do Reassocation */
@@ -552,7 +362,8 @@ WLAN_STATUS aaaFsmRunEventRxAssoc(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRf
 			(prStaRec->eAuthAssocState == AAA_STATE_SEND_AUTH2)) {
 			/* Normal case */
 		} else {
-			DBGLOG(AAA, WARN, "Previous AuthAssocState (%d) != SEND_AUTH2.\n", prStaRec->eAuthAssocState);
+			DBGLOG(AAA, WARN, "Previous AuthAssocState (%d) != SEND_AUTH2 or StaState (%d) == STATE_1.\n",
+			       prStaRec->eAuthAssocState, prStaRec->ucStaState);
 
 			/* Maybe Auth Response TX fail, but actually it success. */
 			cnmStaRecChangeState(prAdapter, prStaRec, STA_STATE_2);
@@ -580,9 +391,8 @@ WLAN_STATUS aaaFsmRunEventRxAssoc(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRf
 						fgReplyAssocResp =
 						    p2pFuncValidateAssocReq(prAdapter, prSwRfb,
 									    (PUINT_16)&u2StatusCode);
-					} else {
+					} else
 						fgReplyAssocResp = TRUE;
-					}
 
 					break;
 				}
@@ -609,10 +419,8 @@ WLAN_STATUS aaaFsmRunEventRxAssoc(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRf
 						fgReplyAssocResp =
 						    bowValidateAssocReq(prAdapter, prSwRfb, &u2StatusCode);
 
-					} else {
-
+					} else
 						fgReplyAssocResp = TRUE;
-					}
 
 					/* TODO(Kevin): Allocate a STA_RECORD_T for new client */
 					break;
@@ -652,8 +460,7 @@ WLAN_STATUS aaaFsmRunEventRxAssoc(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRf
 				prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, prStaRec->ucBssIndex);
 				if (p2pRoleFsmRunEventAAAComplete(prAdapter, prStaRec, prBssInfo) ==
 				    WLAN_STATUS_SUCCESS) {
-					prStaRec->u2AssocId = bssAssignAssocID(prStaRec);
-					/* prStaRec->eAuthAssocState = AA_STATE_IDLE; */
+					/* prStaRec->u2AssocId = bssAssignAssocID(prStaRec); */
 					/* NOTE(Kevin): for TX done */
 					prStaRec->eAuthAssocState = AAA_STATE_SEND_ASSOC2;
 					/* NOTE(Kevin): Method A: Change to STATE_3 before handle TX Done */
@@ -729,9 +536,6 @@ aaaFsmRunEventTxDone(IN P_ADAPTER_T prAdapter, IN P_MSDU_INFO_T prMsduInfo, IN E
 	ASSERT(prAdapter);
 	ASSERT(prMsduInfo);
 
-	DBGLOG(AAA, INFO, "EVENT-TX DONE: Current Time = %ld, status: %d, SeqNo: %d\n",
-			kalGetTimeTick(), rTxDoneStatus, prMsduInfo->ucTxSeqNum);
-
 	prStaRec = cnmGetStaRecByIndex(prAdapter, prMsduInfo->ucStaRecIndex);
 
 	if ((!prStaRec) || (!prStaRec->fgIsInUse))
@@ -742,8 +546,11 @@ aaaFsmRunEventTxDone(IN P_ADAPTER_T prAdapter, IN P_MSDU_INFO_T prMsduInfo, IN E
 	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, prStaRec->ucBssIndex);
 
 	/* Trigger statistics log if Auth/Assoc Tx failed */
-	if (rTxDoneStatus != TX_RESULT_SUCCESS)
+	if (rTxDoneStatus != TX_RESULT_SUCCESS) {
+		DBGLOG(AAA, INFO, "EVENT-TX DONE: Status[%d] SeqNo[%d] Current Time = %u\n",
+		       rTxDoneStatus, prMsduInfo->ucTxSeqNum, kalGetTimeTick());
 		wlanTriggerStatsLog(prAdapter, prAdapter->rWifiVar.u4StatsLogDuration);
+	}
 
 	switch (prStaRec->eAuthAssocState) {
 	case AAA_STATE_SEND_AUTH2:
@@ -846,547 +653,3 @@ aaaFsmRunEventTxDone(IN P_ADAPTER_T prAdapter, IN P_MSDU_INFO_T prMsduInfo, IN E
 }				/* end of aaaFsmRunEventTxDone() */
 #endif /* CFG_SUPPORT_AAA */
 
-#if 0				/* TODO(Kevin): for abort event, just reset the STA_RECORD_T. */
-/*----------------------------------------------------------------------------*/
-/*!
-* \brief This function will send ABORT Event to JOIN FSM.
-*
-* \param[in] prAdapter  Pointer to the Adapter structure.
-*
-* \return none
-*/
-/*----------------------------------------------------------------------------*/
-VOID saaFsmRunEventAbort(IN P_MSG_HDR_T prMsgHdr)
-{
-	P_JOIN_INFO_T prJoinInfo;
-	P_STA_RECORD_T prStaRec;
-
-	DEBUGFUNC("joinFsmRunEventAbort");
-
-	ASSERT(prAdapter);
-	prJoinInfo = &prAdapter->rJoinInfo;
-
-	DBGLOG(JOIN, EVENT, "JOIN EVENT: ABORT\n");
-
-	/* NOTE(Kevin): when reach here, the ARB_STATE should be in ARB_STATE_JOIN. */
-	ASSERT(prJoinInfo->prBssDesc);
-
-	/* 4 <1> Update Flags and Elements of JOIN Module. */
-	/* Reset Send Auth/(Re)Assoc Frame Count */
-	prJoinInfo->ucTxAuthAssocRetryCount = 0;
-
-	/* Cancel all JOIN relative Timer */
-	ARB_CANCEL_TIMER(prAdapter, prJoinInfo->rTxRequestTimer);
-
-	ARB_CANCEL_TIMER(prAdapter, prJoinInfo->rRxResponseTimer);
-
-	ARB_CANCEL_TIMER(prAdapter, prJoinInfo->rJoinTimer);
-
-	/* 4 <2> Update the associated STA_RECORD_T during JOIN. */
-	/* Get a Station Record if possible, TA == BSSID for AP */
-	prStaRec = staRecGetStaRecordByAddr(prAdapter, prJoinInfo->prBssDesc->aucBSSID);
-	if (prStaRec)
-		prStaRec->ucStaState = STA_STATE_1; /* Update Station Record - Class 1 Flag */
-#if DBG
-	else
-		ASSERT(0);	/* Shouldn't happened, because we already add this STA_RECORD_T at JOIN_STATE_INIT */
-
-#endif /* DBG */
-
-	/* 4 <3> Pull back to IDLE. */
-	joinFsmSteps(prAdapter, JOIN_STATE_IDLE);
-
-	/* 4 <4> If we are in Roaming, recover the settings of previous BSS. */
-	/* NOTE: JOIN FAIL -
-	 * Restore original setting from current BSS_INFO_T.
-	 */
-	if (prAdapter->eConnectionState == MEDIA_STATE_CONNECTED)
-		joinAdoptParametersFromCurrentBss(prAdapter);
-
-}				/* end of joinFsmRunEventAbort() */
-#endif
-
-/* TODO(Kevin): following code will be modified and move to AIS FSM */
-#if 0
-/*----------------------------------------------------------------------------*/
-/*!
-* \brief This function will send Join Timeout Event to JOIN FSM.
-*
-* \param[in] prAdapter      Pointer to the Adapter structure.
-*
-* \retval WLAN_STATUS_FAILURE   Fail because of Join Timeout
-*/
-/*----------------------------------------------------------------------------*/
-WLAN_STATUS joinFsmRunEventJoinTimeOut(IN P_ADAPTER_T prAdapter)
-{
-	P_JOIN_INFO_T prJoinInfo;
-	P_STA_RECORD_T prStaRec;
-
-	DEBUGFUNC("joinFsmRunEventJoinTimeOut");
-
-	ASSERT(prAdapter);
-	prJoinInfo = &prAdapter->rJoinInfo;
-
-	DBGLOG(JOIN, EVENT, "JOIN EVENT: JOIN TIMEOUT\n");
-
-	/* Get a Station Record if possible, TA == BSSID for AP */
-	prStaRec = staRecGetStaRecordByAddr(prAdapter, prJoinInfo->prBssDesc->aucBSSID);
-
-	/* We have renew this Sta Record when in JOIN_STATE_INIT */
-	ASSERT(prStaRec);
-
-	/* Record the Status Code of Authentication Request */
-	prStaRec->u2StatusCode = STATUS_CODE_JOIN_TIMEOUT;
-
-	/* Increase Failure Count */
-	prStaRec->ucJoinFailureCount++;
-
-	/* Reset Send Auth/(Re)Assoc Frame Count */
-	prJoinInfo->ucTxAuthAssocRetryCount = 0;
-
-	/* Cancel other JOIN relative Timer */
-	ARB_CANCEL_TIMER(prAdapter, prJoinInfo->rTxRequestTimer);
-
-	ARB_CANCEL_TIMER(prAdapter, prJoinInfo->rRxResponseTimer);
-
-	/* Restore original setting from current BSS_INFO_T */
-	if (prAdapter->eConnectionState == MEDIA_STATE_CONNECTED)
-		joinAdoptParametersFromCurrentBss(prAdapter);
-
-	/* Pull back to IDLE */
-	joinFsmSteps(prAdapter, JOIN_STATE_IDLE);
-
-	return WLAN_STATUS_FAILURE;
-
-}				/* end of joinFsmRunEventJoinTimeOut() */
-
-/*----------------------------------------------------------------------------*/
-/*!
-* \brief This function will adopt the parameters from Peer BSS.
-*
-* \param[in] prAdapter      Pointer to the Adapter structure.
-*
-* \return (none)
-*/
-/*----------------------------------------------------------------------------*/
-VOID joinAdoptParametersFromPeerBss(IN P_ADAPTER_T prAdapter)
-{
-	P_JOIN_INFO_T prJoinInfo;
-	P_BSS_DESC_T prBssDesc;
-
-	DEBUGFUNC("joinAdoptParametersFromPeerBss");
-
-	ASSERT(prAdapter);
-	prJoinInfo = &prAdapter->rJoinInfo;
-	prBssDesc = prJoinInfo->prBssDesc;
-
-	/* 4 <1> Adopt Peer BSS' PHY TYPE */
-	prAdapter->eCurrentPhyType = prBssDesc->ePhyType;
-
-	DBGLOG(JOIN, INFO, "Target BSS[%s]'s PhyType = %s\n",
-			    prBssDesc->aucSSID, (prBssDesc->ePhyType == PHY_TYPE_ERP_INDEX) ? "ERP" : "HR_DSSS");
-
-	/* 4 <2> Adopt Peer BSS' Frequency(Band/Channel) */
-	DBGLOG(JOIN, INFO, "Target BSS's Channel = %d, Band = %d\n", prBssDesc->ucChannelNum, prBssDesc->eBand);
-
-	nicSwitchChannel(prAdapter, prBssDesc->eBand, prBssDesc->ucChannelNum, 10);
-
-	prJoinInfo->fgIsParameterAdopted = TRUE;
-
-}				/* end of joinAdoptParametersFromPeerBss() */
-
-/*----------------------------------------------------------------------------*/
-/*!
-* \brief This function will adopt the parameters from current associated BSS.
-*
-* \param[in] prAdapter      Pointer to the Adapter structure.
-*
-* \return (none)
-*/
-/*----------------------------------------------------------------------------*/
-VOID joinAdoptParametersFromCurrentBss(IN P_ADAPTER_T prAdapter)
-{
-	/* P_JOIN_INFO_T prJoinInfo = &prAdapter->rJoinInfo; */
-	P_BSS_INFO_T prBssInfo;
-
-	ASSERT(prAdapter);
-	prBssInfo = &prAdapter->rBssInfo;
-
-	/* 4 <1> Adopt current BSS' PHY TYPE */
-	prAdapter->eCurrentPhyType = prBssInfo->ePhyType;
-
-	/* 4 <2> Adopt current BSS' Frequency(Band/Channel) */
-	DBGLOG(JOIN, INFO, "Current BSS's Channel = %d, Band = %d\n", prBssInfo->ucChnl, prBssInfo->eBand);
-
-	nicSwitchChannel(prAdapter, prBssInfo->eBand, prBssInfo->ucChnl, 10);
-}				/* end of joinAdoptParametersFromCurrentBss() */
-
-/*----------------------------------------------------------------------------*/
-/*!
-* \brief This function will update all the SW variables and HW MCR registers after
-*        the association with target BSS.
-*
-* \param[in] prAdapter      Pointer to the Adapter structure.
-*
-* \return (none)
-*/
-/*----------------------------------------------------------------------------*/
-VOID joinComplete(IN P_ADAPTER_T prAdapter)
-{
-	P_JOIN_INFO_T prJoinInfo;
-	P_BSS_DESC_T prBssDesc;
-	P_PEER_BSS_INFO_T prPeerBssInfo;
-	P_BSS_INFO_T prBssInfo;
-	P_CONNECTION_SETTINGS_T prConnSettings;
-	P_STA_RECORD_T prStaRec;
-	P_TX_CTRL_T prTxCtrl;
-#if CFG_SUPPORT_802_11D
-	P_IE_COUNTRY_T prIECountry;
-#endif
-
-	DEBUGFUNC("joinComplete");
-
-	ASSERT(prAdapter);
-	prJoinInfo = &prAdapter->rJoinInfo;
-	prBssDesc = prJoinInfo->prBssDesc;
-	prPeerBssInfo = &prAdapter->rPeerBssInfo;
-	prBssInfo = &prAdapter->rBssInfo;
-	prConnSettings = &prAdapter->rConnSettings;
-	prTxCtrl = &prAdapter->rTxCtrl;
-
-/* 4 <1> Update Connecting & Connected Flag of BSS_DESC_T. */
-	/* Remove previous AP's Connection Flags if have */
-	scanRemoveConnectionFlagOfBssDescByBssid(prAdapter, prBssInfo->aucBSSID);
-
-	prBssDesc->fgIsConnected = TRUE;	/* Mask as Connected */
-
-	if (prBssDesc->fgIsHiddenSSID) {
-		/* NOTE(Kevin): This is for the case of Passive Scan and the target BSS didn't
-		 * broadcast SSID on its Beacon Frame.
-		 */
-		COPY_SSID(prBssDesc->aucSSID,
-			  prBssDesc->ucSSIDLen, prAdapter->rConnSettings.aucSSID, prAdapter->rConnSettings.ucSSIDLen);
-
-		if (prBssDesc->ucSSIDLen)
-			prBssDesc->fgIsHiddenSSID = FALSE;
-
-#if DBG
-		else
-			ASSERT(0);
-
-#endif /* DBG */
-
-		DBGLOG(JOIN, INFO, "Hidden SSID! - Update SSID : %s\n", prBssDesc->aucSSID);
-	}
-
-/* 4 <2> Update BSS_INFO_T from BSS_DESC_T */
-	/* 4 <2.A> PHY Type */
-	prBssInfo->ePhyType = prBssDesc->ePhyType;
-
-	/* 4 <2.B> BSS Type */
-	prBssInfo->eBSSType = BSS_TYPE_INFRASTRUCTURE;
-
-	/* 4 <2.C> BSSID */
-	COPY_MAC_ADDR(prBssInfo->aucBSSID, prBssDesc->aucBSSID);
-
-	DBGLOG(JOIN, INFO, "JOIN to BSSID: [" MACSTR "]\n", MAC2STR(prBssDesc->aucBSSID));
-
-	/* 4 <2.D> SSID */
-	COPY_SSID(prBssInfo->aucSSID, prBssInfo->ucSSIDLen, prBssDesc->aucSSID, prBssDesc->ucSSIDLen);
-
-	/* 4 <2.E> Channel / Band information. */
-	prBssInfo->eBand = prBssDesc->eBand;
-	prBssInfo->ucChnl = prBssDesc->ucChannelNum;
-
-	/* 4 <2.F> RSN/WPA information. */
-	secFsmRunEventStart(prAdapter);
-	prBssInfo->u4RsnSelectedPairwiseCipher = prBssDesc->u4RsnSelectedPairwiseCipher;
-	prBssInfo->u4RsnSelectedGroupCipher = prBssDesc->u4RsnSelectedGroupCipher;
-	prBssInfo->u4RsnSelectedAKMSuite = prBssDesc->u4RsnSelectedAKMSuite;
-
-	if (secRsnKeyHandshakeEnabled())
-		prBssInfo->fgIsWPAorWPA2Enabled = TRUE;
-	else
-		prBssInfo->fgIsWPAorWPA2Enabled = FALSE;
-
-	/* 4 <2.G> Beacon interval. */
-	prBssInfo->u2BeaconInterval = prBssDesc->u2BeaconInterval;
-
-	/* 4 <2.H> DTIM period. */
-	prBssInfo->ucDtimPeriod = prBssDesc->ucDTIMPeriod;
-
-	/* 4 <2.I> ERP Information */
-	if ((prBssInfo->ePhyType == PHY_TYPE_ERP_INDEX) &&	/* Our BSS's PHY_TYPE is ERP now. */
-	    (prBssDesc->fgIsERPPresent)) {
-
-		prBssInfo->fgIsERPPresent = TRUE;
-		prBssInfo->ucERP = prBssDesc->ucERP;	/* Save the ERP for later check */
-	} else {
-		/* Some AP, may send ProbeResp without ERP IE. Thus prBssDesc->fgIsERPPresent is FALSE. */
-		prBssInfo->fgIsERPPresent = FALSE;
-		prBssInfo->ucERP = 0;
-	}
-
-#if CFG_SUPPORT_802_11D
-	/* 4 <2.J> Country inforamtion of the associated AP */
-	if (prConnSettings->fgMultiDomainCapabilityEnabled) {
-		DOMAIN_INFO_ENTRY rDomainInfo;
-
-		if (domainGetDomainInfoByScanResult(prAdapter, &rDomainInfo)) {
-			if (prBssDesc->prIECountry) {
-				prIECountry = prBssDesc->prIECountry;
-
-				domainParseCountryInfoElem(prIECountry, &prBssInfo->rDomainInfo);
-
-				/* use the domain get from the BSS info */
-				prBssInfo->fgIsCountryInfoPresent = TRUE;
-				nicSetupOpChnlList(prAdapter, prBssInfo->rDomainInfo.u2CountryCode, FALSE);
-			} else {
-				/* use the domain get from the scan result */
-				prBssInfo->fgIsCountryInfoPresent = TRUE;
-				nicSetupOpChnlList(prAdapter, rDomainInfo.u2CountryCode, FALSE);
-			}
-		}
-	}
-#endif
-
-	/* 4 <2.K> Signal Power of the associated AP */
-	prBssInfo->rRcpi = prBssDesc->rRcpi;
-	prBssInfo->rRssi = RCPI_TO_dBm(prBssInfo->rRcpi);
-	GET_CURRENT_SYSTIME(&prBssInfo->rRssiLastUpdateTime);
-
-	/* 4 <2.L> Capability Field of the associated AP */
-	prBssInfo->u2CapInfo = prBssDesc->u2CapInfo;
-
-	DBGLOG(JOIN, INFO,
-	       "prBssInfo-> fgIsERPPresent = %d, ucERP = %02x, rRcpi = %d, rRssi = %ld\n",
-		prBssInfo->fgIsERPPresent, prBssInfo->ucERP, prBssInfo->rRcpi, prBssInfo->rRssi);
-
-/* 4 <3> Update BSS_INFO_T from PEER_BSS_INFO_T & NIC RATE FUNC */
-	/* 4 <3.A> Association ID */
-	prBssInfo->u2AssocId = prPeerBssInfo->u2AssocId;
-
-	/* 4 <3.B> WMM Information */
-	if (prAdapter->fgIsEnableWMM && (prPeerBssInfo->rWmmInfo.ucWmmFlag & WMM_FLAG_SUPPORT_WMM)) {
-
-		prBssInfo->fgIsWmmAssoc = TRUE;
-		prTxCtrl->rTxQForVoipAccess = TXQ_AC3;
-
-		qosWmmInfoInit(&prBssInfo->rWmmInfo, (prBssInfo->ePhyType == PHY_TYPE_HR_DSSS_INDEX) ? TRUE : FALSE);
-
-		if (prPeerBssInfo->rWmmInfo.ucWmmFlag & WMM_FLAG_AC_PARAM_PRESENT) {
-			kalMemCopy(&prBssInfo->rWmmInfo, &prPeerBssInfo->rWmmInfo, sizeof(WMM_INFO_T));
-		} else {
-			kalMemCopy(&prBssInfo->rWmmInfo,
-				   &prPeerBssInfo->rWmmInfo,
-				   sizeof(WMM_INFO_T) - sizeof(prPeerBssInfo->rWmmInfo.arWmmAcParams));
-		}
-	} else {
-		prBssInfo->fgIsWmmAssoc = FALSE;
-		prTxCtrl->rTxQForVoipAccess = TXQ_AC1;
-
-		kalMemZero(&prBssInfo->rWmmInfo, sizeof(WMM_INFO_T));
-	}
-
-	/* 4 <3.C> Operational Rate Set & BSS Basic Rate Set */
-	prBssInfo->u2OperationalRateSet = prPeerBssInfo->u2OperationalRateSet;
-	prBssInfo->u2BSSBasicRateSet = prPeerBssInfo->u2BSSBasicRateSet;
-
-	/* 4 <3.D> Short Preamble */
-	if (prBssInfo->fgIsERPPresent) {
-
-		/* NOTE(Kevin 2007/12/24): Truth Table.
-		 * Short Preamble Bit in
-		 * <AssocReq>     <AssocResp w/i ERP>     <BARKER(Long)>  Final Driver Setting(Short)
-		 * TRUE            FALSE                  FALSE           FALSE(shouldn't have such case,
-		 *							  use the AssocResp)
-		 * TRUE            FALSE                  TRUE            FALSE
-		 * FALSE           FALSE                  FALSE           FALSE(shouldn't have such case,
-		 *							  use the AssocResp)
-		 * FALSE           FALSE                  TRUE            FALSE
-		 * TRUE            TRUE                   FALSE           TRUE(follow ERP)
-		 * TRUE            TRUE                   TRUE            FALSE(follow ERP)
-		 * FALSE           TRUE                   FALSE           FALSE(shouldn't have such case,
-		 *							  and we should set to FALSE)
-		 * FALSE           TRUE                   TRUE            FALSE(we should set to FALSE)
-		 */
-		if ((prPeerBssInfo->fgIsShortPreambleAllowed) &&
-		    ((prConnSettings->ePreambleType == PREAMBLE_TYPE_SHORT) ||
-		     /* Short Preamble Option Enable is TRUE */
-		     ((prConnSettings->ePreambleType == PREAMBLE_TYPE_AUTO)
-		      && (prBssDesc->u2CapInfo & CAP_INFO_SHORT_PREAMBLE)))) {
-
-			prBssInfo->fgIsShortPreambleAllowed = TRUE;
-
-			if (prBssInfo->ucERP & ERP_INFO_BARKER_PREAMBLE_MODE)
-				prBssInfo->fgUseShortPreamble = FALSE;
-			else
-				prBssInfo->fgUseShortPreamble = TRUE;
-
-		} else {
-			prBssInfo->fgIsShortPreambleAllowed = FALSE;
-			prBssInfo->fgUseShortPreamble = FALSE;
-		}
-	} else {
-		/* NOTE(Kevin 2007/12/24): Truth Table.
-		 * Short Preamble Bit in
-		 * <AssocReq>     <AssocResp w/o ERP>     Final Driver Setting(Short)
-		 * TRUE            FALSE                  FALSE
-		 * FALSE           FALSE                  FALSE
-		 * TRUE            TRUE                   TRUE
-		 * FALSE           TRUE(status success)   TRUE
-		 * --> Honor the result of prPeerBssInfo.
-		 */
-
-		prBssInfo->fgIsShortPreambleAllowed = prBssInfo->fgUseShortPreamble =
-		    prPeerBssInfo->fgIsShortPreambleAllowed;
-	}
-
-	DBGLOG(JOIN, INFO,
-	       "prBssInfo->fgIsShortPreambleAllowed = %d, prBssInfo->fgUseShortPreamble = %d\n",
-		prBssInfo->fgIsShortPreambleAllowed, prBssInfo->fgUseShortPreamble);
-
-	/* 4 <3.E> Short Slot Time */
-	prBssInfo->fgUseShortSlotTime = prPeerBssInfo->fgUseShortSlotTime;	/* AP support Short Slot Time */
-
-	DBGLOG(JOIN, INFO, "prBssInfo->fgUseShortSlotTime = %d\n", prBssInfo->fgUseShortSlotTime);
-
-	nicSetSlotTime(prAdapter,
-		       prBssInfo->ePhyType,
-		       ((prConnSettings->fgIsShortSlotTimeOptionEnable &&
-			 prBssInfo->fgUseShortSlotTime) ? TRUE : FALSE));
-
-	/* 4 <3.F> Update Tx Rate for Control Frame */
-	bssUpdateTxRateForControlFrame(prAdapter);
-
-	/* 4 <3.G> Save the available Auth Types during Roaming (Design for Fast BSS Transition). */
-	/* if (prAdapter->fgIsEnableRoaming) *//* NOTE(Kevin): Always prepare info for roaming */
-	{
-
-		if (prJoinInfo->ucCurrAuthAlgNum == AUTH_ALGORITHM_NUM_OPEN_SYSTEM)
-			prJoinInfo->ucRoamingAuthTypes |= AUTH_TYPE_OPEN_SYSTEM;
-		else if (prJoinInfo->ucCurrAuthAlgNum == AUTH_ALGORITHM_NUM_SHARED_KEY)
-			prJoinInfo->ucRoamingAuthTypes |= AUTH_TYPE_SHARED_KEY;
-
-		prBssInfo->ucRoamingAuthTypes = prJoinInfo->ucRoamingAuthTypes;
-
-		/* Set the stable time of the associated BSS. We won't do roaming decision
-		 * during the stable time.
-		 */
-		SET_EXPIRATION_TIME(prBssInfo->rRoamingStableExpirationTime,
-				    SEC_TO_SYSTIME(ROAMING_STABLE_TIMEOUT_SEC));
-	}
-
-	/* 4 <3.H> Update Parameter for TX Fragmentation Threshold */
-#if CFG_TX_FRAGMENT
-	txFragInfoUpdate(prAdapter);
-#endif /* CFG_TX_FRAGMENT */
-
-/* 4 <4> Update STA_RECORD_T */
-	/* Get a Station Record if possible */
-	prStaRec = staRecGetStaRecordByAddr(prAdapter, prBssDesc->aucBSSID);
-
-	if (prStaRec) {
-		UINT_16 u2OperationalRateSet, u2DesiredRateSet;
-
-		/* 4 <4.A> Desired Rate Set */
-		u2OperationalRateSet = (rPhyAttributes[prBssInfo->ePhyType].u2SupportedRateSet &
-					prBssInfo->u2OperationalRateSet);
-
-		u2DesiredRateSet = (u2OperationalRateSet & prConnSettings->u2DesiredRateSet);
-		if (u2DesiredRateSet) {
-			prStaRec->u2DesiredRateSet = u2DesiredRateSet;
-		} else {
-			/* For Error Handling - The Desired Rate Set is not covered in Operational Rate Set. */
-			prStaRec->u2DesiredRateSet = u2OperationalRateSet;
-		}
-
-		/* Try to set the best initial rate for this entry */
-		if (!rateGetBestInitialRateIndex(prStaRec->u2DesiredRateSet,
-						 prStaRec->rRcpi, &prStaRec->ucCurrRate1Index)) {
-
-			if (!rateGetLowestRateIndexFromRateSet(prStaRec->u2DesiredRateSet, &prStaRec->ucCurrRate1Index))
-				ASSERT(0);
-		}
-
-		DBGLOG(JOIN, INFO, "prStaRec->ucCurrRate1Index = %d\n", prStaRec->ucCurrRate1Index);
-
-		/* 4 <4.B> Preamble Mode */
-		prStaRec->fgIsShortPreambleOptionEnable = prBssInfo->fgUseShortPreamble;
-
-		/* 4 <4.C> QoS Flag */
-		prStaRec->fgIsQoS = prBssInfo->fgIsWmmAssoc;
-	}
-#if DBG
-	else
-		ASSERT(0);
-
-#endif /* DBG */
-
-/* 4 <5> Update NIC */
-	/* 4 <5.A> Update BSSID & Operation Mode */
-	nicSetupBSS(prAdapter, prBssInfo);
-
-	/* 4 <5.B> Update WLAN Table. */
-	if (nicSetHwBySta(prAdapter, prStaRec) == FALSE)
-		ASSERT(FALSE);
-
-	/* 4 <5.C> Update Desired Rate Set for BT. */
-#if CFG_TX_FRAGMENT
-	if (prConnSettings->fgIsEnableTxAutoFragmentForBT)
-		txRateSetInitForBT(prAdapter, prStaRec);
-
-#endif /* CFG_TX_FRAGMENT */
-
-	/* 4 <5.D> TX AC Parameter and TX/RX Queue Control */
-	if (prBssInfo->fgIsWmmAssoc) {
-
-#if CFG_TX_AGGREGATE_HW_FIFO
-		nicTxAggregateTXQ(prAdapter, FALSE);
-#endif /* CFG_TX_AGGREGATE_HW_FIFO */
-
-		qosUpdateWMMParametersAndAssignAllowedACI(prAdapter, &prBssInfo->rWmmInfo);
-	} else {
-
-#if CFG_TX_AGGREGATE_HW_FIFO
-		nicTxAggregateTXQ(prAdapter, TRUE);
-#endif /* CFG_TX_AGGREGATE_HW_FIFO */
-
-		nicTxNonQoSAssignDefaultAdmittedTXQ(prAdapter);
-
-		nicTxNonQoSUpdateTXQParameters(prAdapter, prBssInfo->ePhyType);
-	}
-
-#if CFG_TX_STOP_WRITE_TX_FIFO_UNTIL_JOIN
-	{
-		prTxCtrl->fgBlockTxDuringJoin = FALSE;
-
-#if !CFG_TX_AGGREGATE_HW_FIFO	/* TX FIFO AGGREGATE already do flush once */
-		nicTxFlushStopQueues(prAdapter, (UINT_8) TXQ_DATA_MASK, (UINT_8) NULL);
-#endif /* CFG_TX_AGGREGATE_HW_FIFO */
-
-		nicTxRetransmitOfSendWaitQue(prAdapter);
-
-		if (prTxCtrl->fgIsPacketInOsSendQueue)
-			nicTxRetransmitOfOsSendQue(prAdapter);
-
-#if CFG_SDIO_TX_ENHANCE
-		halTxLeftClusteredMpdu(prAdapter);
-#endif /* CFG_SDIO_TX_ENHANCE */
-
-	}
-#endif /* CFG_TX_STOP_WRITE_TX_FIFO_UNTIL_JOIN */
-
-/* 4 <6> Setup CONNECTION flag. */
-	prAdapter->eConnectionState = MEDIA_STATE_CONNECTED;
-	prAdapter->eConnectionStateIndicated = MEDIA_STATE_CONNECTED;
-
-	if (prJoinInfo->fgIsReAssoc)
-		prAdapter->fgBypassPortCtrlForRoaming = TRUE;
-	else
-		prAdapter->fgBypassPortCtrlForRoaming = FALSE;
-
-	kalIndicateStatusAndComplete(prAdapter->prGlueInfo, WLAN_STATUS_MEDIA_CONNECT, (PVOID) NULL, 0);
-
-}				/* end of joinComplete() */
-#endif

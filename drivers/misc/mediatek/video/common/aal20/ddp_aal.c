@@ -18,9 +18,12 @@
 #include <linux/kernel.h>
 #include <linux/slab.h>
 #include <linux/mutex.h>
+#include <linux/of.h>
+#include <linux/of_address.h>
 #include <asm/uaccess.h>
 #include <asm/atomic.h>
 #include <leds_drv.h>
+#include <leds_sw.h>
 #include <cmdq_record.h>
 #include <ddp_reg.h>
 #include <ddp_drv.h>
@@ -32,23 +35,34 @@
 #ifdef CONFIG_MTK_CLKMGR
 #include <mach/mt_clkmgr.h>
 #else
-#if defined(CONFIG_ARCH_MT6755) || defined(CONFIG_ARCH_MT6797)
+#if defined(CONFIG_ARCH_MT6755) || defined(CONFIG_ARCH_MT6797) || \
+	defined(CONFIG_ARCH_MT6757) || defined(CONFIG_ARCH_ELBRUS)
 #include <ddp_clkmgr.h>
 #endif
 #endif
-#if defined(CONFIG_ARCH_MT6755)
+#if defined(CONFIG_ARCH_MT6755) || defined(CONFIG_ARCH_MT6797) || defined(CONFIG_ARCH_MT6757)
 #include <disp_lowpower.h>
 #include <disp_helper.h>
 #endif
 #include <ddp_aal.h>
 #include <ddp_pwm.h>
 
+#if defined(CONFIG_ARCH_ELBRUS) || defined(CONFIG_ARCH_MT6757)
+#define AAL0_MODULE_NAMING (DISP_MODULE_AAL0)
+#else
+#define AAL0_MODULE_NAMING (DISP_MODULE_AAL)
+#endif
+
+#if defined(CONFIG_ARCH_MT6797) || defined(CONFIG_ARCH_MT6757)
+#define AAL_SUPPORT_PARTIAL_UPDATE
+#endif
 
 /* To enable debug log: */
 /* # echo aal_dbg:1 > /sys/kernel/debug/dispsys */
 int aal_dbg_en = 0;
 
 #define AAL_ERR(fmt, arg...) pr_err("[AAL] " fmt "\n", ##arg)
+#define AAL_NOTICE(fmt, arg...) pr_warn("[AAL] " fmt "\n", ##arg)
 #define AAL_DBG(fmt, arg...) \
 	do { if (aal_dbg_en) pr_debug("[AAL] " fmt "\n", ##arg); } while (0)
 
@@ -56,9 +70,13 @@ int aal_dbg_en = 0;
 static int disp_aal_write_init_regs(void *cmdq);
 #endif
 static int disp_aal_write_param_to_reg(cmdqRecHandle cmdq, const DISP_AAL_PARAM *param);
+static void set_aal_need_lock(int aal_need_lock);
+
 
 static DECLARE_WAIT_QUEUE_HEAD(g_aal_hist_wq);
 static DEFINE_SPINLOCK(g_aal_hist_lock);
+static DEFINE_SPINLOCK(g_aal_irq_en_lock);
+
 static DISP_AAL_HIST g_aal_hist = {
 	.serviceFlags = 0,
 	.backlight = -1
@@ -71,13 +89,47 @@ static volatile int g_aal_is_init_regs_valid;
 static volatile int g_aal_backlight_notified = 1023;
 static volatile int g_aal_initialed;
 static atomic_t g_aal_allowPartial = ATOMIC_INIT(0);
+static volatile int g_led_mode = MT65XX_LED_MODE_NONE;
+static volatile int g_aal_need_lock;
+static atomic_t g_aal_force_enable_irq = ATOMIC_INIT(0);
+
+static volatile unsigned int g_aal_panel_type = CONFIG_BY_CUSTOM_LIB;
+
+static int disp_aal_get_cust_led(void)
+{
+	struct device_node *led_node = NULL;
+	int ret = 0;
+	int led_mode;
+	int pwm_config[5] = { 0 };
+
+	led_node = of_find_compatible_node(NULL, NULL, "mediatek,lcd-backlight");
+	if (!led_node) {
+		ret = -1;
+		AAL_ERR("Cannot find LED node from dts\n");
+	} else {
+		ret = of_property_read_u32(led_node, "led_mode", &led_mode);
+		if (!ret)
+			g_led_mode = led_mode;
+		else
+			AAL_ERR("led dts can not get led mode data.\n");
+
+		ret = of_property_read_u32_array(led_node, "pwm_config", pwm_config,
+						       ARRAY_SIZE(pwm_config));
+	}
+
+	if (ret)
+		AAL_ERR("get pwm cust info fail");
+	AAL_DBG("mode=%u", g_led_mode);
+
+	return ret;
+}
 
 static int disp_aal_exit_idle(const char *caller, int need_kick)
 {
 #ifdef MTK_DISP_IDLE_LP
 	disp_exit_idle_ex(caller);
 #endif
-#if defined(CONFIG_ARCH_MT6755) || defined(CONFIG_ARCH_MT6797)
+#if defined(CONFIG_ARCH_MT6755) || defined(CONFIG_ARCH_MT6797) || defined(CONFIG_ARCH_MT6757)
 	if (need_kick == 1)
 		if (disp_helper_get_option(DISP_OPT_IDLEMGR_ENTER_ULPS))
 			primary_display_idlemgr_kick(__func__, 1);
@@ -90,23 +142,20 @@ static int disp_aal_init(DISP_MODULE_ENUM module, int width, int height, void *c
 #ifdef CONFIG_MTK_AAL_SUPPORT
 	/* Enable AAL histogram, engine */
 	DISP_REG_MASK(cmdq, DISP_AAL_CFG, 0x3 << 1, (0x3 << 1) | 0x1);
-
-	disp_aal_write_init_regs(cmdq);
-
-	/* disable debug funvtion  */
-	DISP_REG_MASK(cmdq, DISP_AAL_PAT_CTRL, 0x1 << 31, 0x1 << 31);
 #endif
-#if defined(CONFIG_ARCH_MT6797) /* disable stall cg for avoid display path hang */
+#if defined(CONFIG_ARCH_MT6797) || defined(CONFIG_ARCH_MT6757) /* disable stall cg for avoid display path hang */
 	DISP_REG_MASK(cmdq, DISP_AAL_CFG, 0x1 << 4, 0x1 << 4);
 #endif
-
+	/* get lcd-backlight mode from dts */
+	if (g_led_mode == MT65XX_LED_MODE_NONE)
+		disp_aal_get_cust_led();
 	g_aal_hist_available = 0;
 	g_aal_dirty_frame_retrieved = 1;
 
 	return 0;
 }
 
-
+#ifdef DISP_PATH_DELAYED_TRIGGER_33ms_SUPPORT
 static int disp_aal_get_latency_lowerbound(void)
 {
 	MTK_SMI_BWC_SCEN bwc_scen;
@@ -115,8 +164,8 @@ static int disp_aal_get_latency_lowerbound(void)
 	bwc_scen = smi_get_current_profile();
 	if (bwc_scen == SMI_BWC_SCEN_VR || bwc_scen == SMI_BWC_SCEN_SWDEC_VP ||
 		bwc_scen == SMI_BWC_SCEN_SWDEC_VP || bwc_scen == SMI_BWC_SCEN_VP ||
-		bwc_scen == SMI_BWC_SCEN_VP_HIGH_FPS || bwc_scen == SMI_BWC_SCEN_VP_HIGH_RESOLUTION ||
-		bwc_scen == SMI_BWC_SCEN_VR_SLOW)
+		bwc_scen == SMI_BWC_SCEN_VR_SLOW || bwc_scen == SMI_BWC_SCEN_VP_HIGH_FPS ||
+		bwc_scen == SMI_BWC_SCEN_VP_HIGH_RESOLUTION)
 
 		aalrefresh = AAL_REFRESH_33MS;
 	else
@@ -124,11 +173,14 @@ static int disp_aal_get_latency_lowerbound(void)
 
 	return aalrefresh;
 }
+#endif
 
 
 static void disp_aal_trigger_refresh(int latency)
 {
+#ifdef DISP_PATH_DELAYED_TRIGGER_33ms_SUPPORT
 	int scenario_latency = disp_aal_get_latency_lowerbound();
+#endif
 
 	if (g_ddp_notify != NULL) {
 		DISP_PATH_EVENT trigger_method = DISP_PATH_EVENT_TRIGGER;
@@ -145,7 +197,8 @@ static void disp_aal_trigger_refresh(int latency)
 		if (latency == AAL_REFRESH_33MS)
 			trigger_method = DISP_PATH_EVENT_DELAYED_TRIGGER_33ms;
 #endif
-		g_ddp_notify(DISP_MODULE_AAL, trigger_method);
+		g_ddp_notify(AAL0_MODULE_NAMING, trigger_method);
+		AAL_DBG("disp_aal_trigger_refresh: %d", trigger_method);
 	}
 }
 
@@ -190,7 +243,9 @@ static void disp_aal_notify_frame_dirty(void)
 	g_aal_dirty_frame_retrieved = 0;
 	spin_unlock_irqrestore(&g_aal_hist_lock, flags);
 
+	spin_lock_irqsave(&g_aal_irq_en_lock, flags);
 	disp_aal_set_interrupt(1);
+	spin_unlock_irqrestore(&g_aal_irq_en_lock, flags);
 #endif
 }
 
@@ -337,18 +392,30 @@ void disp_aal_notify_backlight_changed(int bl_1024)
 	if (bl_1024 > max_backlight)
 		bl_1024 = max_backlight;
 
+	/* default set need not to lock display path */
+	set_aal_need_lock(0);
+
 	g_aal_backlight_notified = bl_1024;
 
 	service_flags = 0;
 	if (bl_1024 == 0) {
+		/* set backlight under LCM_CABC mode with cpu : need lock */
+		if (g_led_mode == MT65XX_LED_MODE_CUST_LCM)
+			set_aal_need_lock(1);
+
 		backlight_brightness_set(0);
 		/* set backlight = 0 may be not from AAL, we have to let AALService
 		   can turn on backlight on phone resumption */
 		service_flags = AAL_SERVICE_FORCE_UPDATE;
 	} else if (!g_aal_is_init_regs_valid) {
+		/* set backlight under LCM_CABC mode with cpu : need lock */
+		if (g_led_mode == MT65XX_LED_MODE_CUST_LCM)
+			set_aal_need_lock(1);
+
 		/* AAL Service is not running */
 		backlight_brightness_set(bl_1024);
 	}
+	AAL_DBG("led_mode=%d , aal_need_lock=%d", g_led_mode, g_aal_need_lock);
 
 	spin_lock_irqsave(&g_aal_hist_lock, flags);
 	g_aal_hist.backlight = bl_1024;
@@ -356,12 +423,27 @@ void disp_aal_notify_backlight_changed(int bl_1024)
 	spin_unlock_irqrestore(&g_aal_hist_lock, flags);
 
 	if (g_aal_is_init_regs_valid) {
+		spin_lock_irqsave(&g_aal_irq_en_lock, flags);
+		/* backlight change : irq can;t be disabled by user command  */
+		atomic_set(&g_aal_force_enable_irq, 1);
 		disp_aal_set_interrupt(1);
+		spin_unlock_irqrestore(&g_aal_irq_en_lock, flags);
+
 		/* Backlight latency should be as smaller as possible */
 		disp_aal_trigger_refresh(AAL_REFRESH_17MS);
 	}
 }
 
+void disp_aal_set_lcm_type(unsigned int panel_type)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&g_aal_hist_lock, flags);
+	g_aal_panel_type = panel_type;
+	spin_unlock_irqrestore(&g_aal_hist_lock, flags);
+
+	AAL_DBG("disp_aal_set_lcm_type: %d", g_aal_panel_type);
+}
 
 static int disp_aal_copy_hist_to_user(DISP_AAL_HIST __user *hist)
 {
@@ -371,6 +453,9 @@ static int disp_aal_copy_hist_to_user(DISP_AAL_HIST __user *hist)
 	/* We assume only one thread will call this function */
 
 	spin_lock_irqsave(&g_aal_hist_lock, flags);
+#ifdef AAL_CUSTOMER_GET_PANEL_TYPE
+	g_aal_hist.panel_type = g_aal_panel_type;
+#endif
 	memcpy(&g_aal_hist_db, &g_aal_hist, sizeof(DISP_AAL_HIST));
 	g_aal_hist.serviceFlags = 0;
 	g_aal_hist_available = 0;
@@ -378,6 +463,8 @@ static int disp_aal_copy_hist_to_user(DISP_AAL_HIST __user *hist)
 
 	if (copy_to_user(hist, &g_aal_hist_db, sizeof(DISP_AAL_HIST)) == 0)
 		ret = 0;
+
+	atomic_set(&g_aal_force_enable_irq, 0);
 
 	AAL_DBG("disp_aal_copy_hist_to_user: %d", ret);
 
@@ -472,9 +559,15 @@ int disp_aal_set_param(DISP_AAL_PARAM __user *param, void *cmdq)
 	if (ret == 0)
 		ret |= disp_pwm_set_backlight_cmdq(DISP_PWM0, backlight_value, cmdq);
 
-	AAL_DBG("disp_aal_set_param(CABC = %d, DRE[0,8] = %d,%d, latency=%d): ret = %d",
+	AAL_DBG("disp_aal_set_param(ESS = %d, DRE[0,8] = %d,%d, latency=%d): ret = %d",
 		g_aal_param.cabc_fltgain_force, g_aal_param.DREGainFltStatus[0],
 		g_aal_param.DREGainFltStatus[8], g_aal_param.refreshLatency, ret);
+
+	/*
+	set backlight from user cmd ioctl, no display path lock needed because
+	lock already applied
+	  */
+	set_aal_need_lock(0);
 
 	backlight_brightness_set(backlight_value);
 
@@ -534,6 +627,21 @@ static int aal_config(DISP_MODULE_ENUM module, disp_ddp_path_config *pConfig, vo
 
 		width = pConfig->dst_w;
 		height = pConfig->dst_h;
+
+#ifdef DISP_PLATFORM_HAS_SHADOW_REG
+		if (disp_helper_get_option(DISP_OPT_SHADOW_REGISTER)) {
+			if (disp_helper_get_option(DISP_OPT_SHADOW_MODE) == 0) {
+				/* full shadow mode*/
+				DISP_REG_SET(cmdq, DISP_AAL_SHADOW_CTL, 0x0);
+			} else if (disp_helper_get_option(DISP_OPT_SHADOW_MODE) == 1) {
+				/* force commit */
+				DISP_REG_SET(cmdq, DISP_AAL_SHADOW_CTL, 0x2);
+			} else if (disp_helper_get_option(DISP_OPT_SHADOW_MODE) == 2) {
+				/* bypass shadow */
+				DISP_REG_SET(cmdq, DISP_AAL_SHADOW_CTL, 0x1);
+			}
+		}
+#endif
 
 		DISP_REG_SET(cmdq, DISP_AAL_SIZE, (width << 16) | height);
 		DISP_REG_MASK(cmdq, DISP_AAL_CFG, 0x0, 0x1);	/* Disable relay mode */
@@ -602,7 +710,7 @@ static void ddp_aal_restore(void *cmq_handle)
 
 static int aal_clock_on(DISP_MODULE_ENUM module, void *cmq_handle)
 {
-#if defined(CONFIG_ARCH_MT6755)
+#if defined(CONFIG_ARCH_MT6755) || defined(CONFIG_ARCH_ELBRUS) || defined(CONFIG_ARCH_MT6757)
 	/* aal is DCM , do nothing */
 #else
 #ifdef ENABLE_CLK_MGR
@@ -621,7 +729,7 @@ static int aal_clock_on(DISP_MODULE_ENUM module, void *cmq_handle)
 static int aal_clock_off(DISP_MODULE_ENUM module, void *cmq_handle)
 {
 	ddp_aal_backup();
-#if defined(CONFIG_ARCH_MT6755)
+#if defined(CONFIG_ARCH_MT6755) || defined(CONFIG_ARCH_ELBRUS) || defined(CONFIG_ARCH_MT6757)
 	/* aal is DCM , do nothing */
 #else
 #ifdef ENABLE_CLK_MGR
@@ -694,7 +802,18 @@ int aal_request_partial_support(int partial)
 	return 0;
 }
 
-#if defined(CONFIG_ARCH_MT6797)
+int aal_is_need_lock(void)
+{
+	AAL_NOTICE("g_aal_need_lock = %d", g_aal_need_lock);
+	return g_aal_need_lock;
+}
+
+static void set_aal_need_lock(int aal_need_lock)
+{
+	g_aal_need_lock = aal_need_lock;
+}
+
+#ifdef AAL_SUPPORT_PARTIAL_UPDATE
 static int _aal_partial_update(DISP_MODULE_ENUM module, void *arg, void *cmdq)
 {
 	struct disp_rect *roi = (struct disp_rect *) arg;
@@ -723,6 +842,7 @@ static int aal_ioctl(DISP_MODULE_ENUM module, void *handle,
 static int aal_io(DISP_MODULE_ENUM module, int msg, unsigned long arg, void *cmdq)
 {
 	int ret = 0;
+	unsigned long flags;
 
 	if (g_aal_io_mask != 0) {
 		AAL_DBG("aal_ioctl masked");
@@ -739,7 +859,13 @@ static int aal_io(DISP_MODULE_ENUM module, int msg, unsigned long arg, void *cmd
 				return -EFAULT;
 			}
 
+			spin_lock_irqsave(&g_aal_irq_en_lock, flags);
+			if (atomic_read(&g_aal_force_enable_irq) == 1) {
+				enabled = 1;
+				AAL_NOTICE("force enable aal irq");
+			}
 			disp_aal_set_interrupt(enabled);
+			spin_unlock_irqrestore(&g_aal_irq_en_lock, flags);
 
 			if (enabled)
 				disp_aal_trigger_refresh(AAL_REFRESH_33MS);
@@ -795,7 +921,7 @@ DDP_MODULE_DRIVER ddp_driver_aal = {
 	.set_lcm_utils = NULL,
 	.set_listener = aal_set_listener,
 	.cmd = aal_io,
-#if defined(CONFIG_ARCH_MT6797)
+#ifdef AAL_SUPPORT_PARTIAL_UPDATE
 	.ioctl = aal_ioctl,
 #endif
 };
@@ -899,8 +1025,12 @@ void aal_test(const char *cmd, char *debug_output)
 	} else if (strncmp(cmd, "bypass:", 7) == 0) {
 		int bypass = (cmd[7] == '1');
 
-		aal_bypass(DISP_MODULE_AAL, bypass);
+		aal_bypass(AAL0_MODULE_NAMING, bypass);
 	} else if (strncmp(cmd, "ut:", 3) == 0) { /* debug command for UT */
 		aal_ut_cmd(cmd + 3);
+	} else if (strncmp(cmd, "lcm_type:", 9) == 0) {
+		unsigned int panel_type = cmd[9] - '0';
+
+		disp_aal_set_lcm_type(panel_type);
 	}
 }

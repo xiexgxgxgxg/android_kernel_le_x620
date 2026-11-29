@@ -2113,7 +2113,7 @@ static void capture_setting_pdaf(kal_uint16 currefps)
 
 	write_cmos_sensor(0x0100,0x01);
 }
-
+/*
 static void normal_video_setting(kal_uint16 currefps)
 {
     LOG_INF("E! currefps:%d\n",currefps);
@@ -2346,7 +2346,7 @@ static void normal_video_setting_30fps_HDR(void)
 
 	write_cmos_sensor(0x0100,0x01);
 
-}
+}*/
 
 static void hs_video_setting(void)
 {

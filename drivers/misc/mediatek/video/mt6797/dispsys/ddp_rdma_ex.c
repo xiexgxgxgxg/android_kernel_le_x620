@@ -50,7 +50,8 @@ static inline unsigned long rdma_to_cmdq_engine(DISP_MODULE_ENUM module)
 		return CMDQ_ENG_DISP_RDMA1;
 	default:
 		DDPERR("invalid rdma module=%d\n", module);
-		BUG();
+		WARN(1, "invalid rdma module=%d\n", module);
+		break;
 	}
 	return 0;
 }
@@ -64,7 +65,8 @@ static inline unsigned long rdma_to_cmdq_event_nonsec_end(DISP_MODULE_ENUM modul
 		return CMDQ_SYNC_DISP_RDMA1_2NONSEC_END;
 	default:
 		DDPERR("invalid rdma module=%d\n", module);
-		BUG();
+		WARN(1, "invalid rdma module=%d\n", module);
+		break;
 	}
 
 	return 0;
@@ -309,6 +311,9 @@ void rdma_set_ultra_l(unsigned int idx, unsigned int bpp, void *handle, golden_s
 		rdma_golden_setting = p_golden_setting;
 
 	frame_rate = rdma_golden_setting->fps;
+	if (frame_rate < 75)
+		frame_rate = 60;
+
 	if (idx == 1) {
 		/* hardcode bpp & frame_rate for rdma1 */
 		bpp = 24;
@@ -343,11 +348,13 @@ void rdma_set_ultra_l(unsigned int idx, unsigned int bpp, void *handle, golden_s
 		fill_rate = 960*mmsysclk*3/16; /* FIFO depth / us  */
 
 	if (idx == 0)
-		consume_rate = rdma_golden_setting->dst_width * rdma_golden_setting->dst_height;
-	else {
-		consume_rate = rdma_golden_setting->ext_dst_width
-		* rdma_golden_setting->ext_dst_height;
-	}
+		consume_rate =
+			(unsigned long long)rdma_golden_setting->dst_width *
+						rdma_golden_setting->dst_height;
+	else
+		consume_rate =
+			(unsigned long long)rdma_golden_setting->ext_dst_width *
+					rdma_golden_setting->ext_dst_height;
 
 	consume_rate /= (8*1000);
 	consume_rate *= frame_rate * bpp;
@@ -380,14 +387,18 @@ void rdma_set_ultra_l(unsigned int idx, unsigned int bpp, void *handle, golden_s
 			fifo_valid_size = 2048;
 		else
 			fifo_valid_size = 512;
-	} else
+	} else {
 		fifo_valid_size = 512;
-
+	}
 
 	issue_req_threshold = (fifo_valid_size - preultra_low) < 255  ? (fifo_valid_size - preultra_low) : 255;
-	temp = rdma_golden_setting->rdma_width * rdma_golden_setting->rdma_height * bpp / (16*8) - 1;
+	temp = (long long)rdma_golden_setting->rdma_width *
+			rdma_golden_setting->rdma_height * bpp / (16 * 8) - 1;
 	output_valid_fifo_threshold = preultra_low < temp ? preultra_low : temp;
-
+#ifdef CONFIG_MTK_DISPLAY_120HZ_SUPPORT
+	if (frame_rate	== 120)
+		output_valid_fifo_threshold = ultra_low;
+#endif
 	temp = fifo_valid_size - 1200 * (fill_rate - consume_rate)/1000000;
 	if (temp < 0)
 		sodi_threshold_high = preultra_high;
@@ -395,8 +406,7 @@ void rdma_set_ultra_l(unsigned int idx, unsigned int bpp, void *handle, golden_s
 		sodi_threshold_high = preultra_high > (fifo_valid_size - 1200 * (fill_rate - consume_rate)/1000000)
 			? preultra_high : (fifo_valid_size - 1200 * (fill_rate - consume_rate)/1000000);
 
-
-	sodi_threshold_low = (ultra_low_us*10 + 4) * consume_rate / 10;
+	sodi_threshold_low = (ultra_low_us * 10 + 20) * consume_rate / 10;
 	if (sodi_threshold_low % 1000)
 		sodi_threshold_low = sodi_threshold_low/1000 + 1;
 	else

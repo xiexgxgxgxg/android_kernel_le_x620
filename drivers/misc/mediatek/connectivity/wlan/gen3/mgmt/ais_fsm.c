@@ -1,4 +1,18 @@
 /*
+* Copyright (C) 2016 MediaTek Inc.
+*
+* This program is free software: you can redistribute it and/or modify it under the terms of the
+* GNU General Public License version 2 as published by the Free Software Foundation.
+*
+* This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+* without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+* See the GNU General Public License for more details.
+*
+* You should have received a copy of the GNU General Public License along with this program.
+* If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/*
 ** Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/mgmt/ais_fsm.c#4
 */
 
@@ -6,1088 +20,6 @@
     \brief  This file defines the FSM for SAA and AAA MODULE.
 
     This file defines the FSM for SAA and AAA MODULE.
-*/
-
-/*
-** Log: ais_fsm.c
-**
-** 08 20 2013 cp.wu
-** [BORA00002253] [MT6630 Wi-Fi][Driver][Firmware] Add NLO and timeout mechanism to SCN module
-** add option to support passive scan for AIS network, default off
-**
-** 08 16 2013 cp.wu
-** [BORA00002253] [MT6630 Wi-Fi][Driver][Firmware] Add NLO and timeout mechanism to SCN module
-** for passive scan, specify SSID num as zero
-**
-** 08 12 2013 cp.wu
-** [BORA00002253] [MT6630 Wi-Fi][Driver][Firmware] Add NLO and timeout mechanism to SCN module
-** use separate SSID container for roaming scan requests
-**
-** 08 12 2013 cp.wu
-** [BORA00002253] [MT6630 Wi-Fi][Driver][Firmware] Add NLO and timeout mechanism to SCN module
-** support passive scan via cfg80211_ops.scan() callback
-**
-** 08 09 2013 cp.wu
-** [BORA00002253] [MT6630 Wi-Fi][Driver][Firmware] Add NLO and timeout mechanism to SCN module
-** 1. integrate scheduled scan functionality
-** 2. condition compilation for linux-3.4 & linux-3.8 compatibility
-** 3. correct CMD queue access to reduce lock scope
-**
-** 08 05 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** 1. Add SW rate definition
-** 2. Add HW default rate selection logic from FW
-**
-** 07 31 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** 1. Fix NetDev binding issue
-**
-** 07 31 2013 yuche.tsai
-** [BORA00002398] [MT6630][Volunteer Patch] P2P Driver Re-Design for Multiple BSS support
-** Change private data of net device.
-**
-** 07 29 2013 cp.wu
-** [BORA00002725] [MT6630][Wi-Fi] Add MGMT TX/RX support for Linux port
-** Preparation for porting remain_on_channel support
-**
-** 07 26 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** 1. Reduce extra Tx frame header parsing
-** 2. Add TX port control
-** 3. Add net interface to BSS binding
-**
-** 07 23 2013 wh.su
-** [BORA00002446] [MT6630] [Wi-Fi] [Driver] Update the security function code
-** Sync the latest jb2.mp 11w code as draft version
-** Not the CM bit for avoid wapi 1x drop at re-key
-**
-** 07 12 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** 1. Add 11ac to AIS desired PHY config
-** 2. Extend PHY type set to 11ac/11anac/11abgnac
-**
-** 07 12 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** 1. Update VHT IE composing function
-** 2. disable bow
-** 3. Exchange bss/sta rec update sequence for temp solution
-**
-** 07 02 2013 wh.su
-** [BORA00002446] [MT6630] [Wi-Fi] [Driver] Update the security function code
-** Refine security BMC wlan index assign
-** Fix some compiling warning
-**
-** 06 25 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** Update for 1st connection
-**
-** 06 19 2013 cp.wu
-** [BORA00002227] [MT6630 Wi-Fi][Driver] Update for Makefile and HIFSYS modifications
-** update MAC address handling logic
-**
-** 04 30 2013 eason.tsai
-** [BORA00002255] [MT6630 Wi-Fi][Driver] develop
-** update 11ac channel setting
-**
-** 03 29 2013 wh.su
-** [BORA00002446] [MT6630] [Wi-Fi] [Driver] Update the security function code
-** Do more sta record free mechanism check
-** remove non-used code
-**
-** 03 14 2013 wh.su
-** [BORA00002446] [MT6630] [Wi-Fi] [Driver] Update the security function code
-** .modify some code define and flow
-**
-** 03 12 2013 wh.su
-** [BORA00002446] [MT6630] [Wi-Fi] [Driver] Update the security function code
-** .
-**
-** 03 08 2013 wh.su
-** [BORA00002446] [MT6630] [Wi-Fi] [Driver] Update the security function code
-** Remove non-used compiling flag and code
-**
-** 02 18 2013 cm.chang
-** [BORA00002149] [MT6630 Wi-Fi] Initial software development
-** New feature to remove all sta records by BssIndex
-**
-** 02 18 2013 cp.wu
-** [BORA00002253] [MT6630 Wi-Fi][Driver][Firmware] Add NLO and timeout mechanism to SCN module
-** modify bssClearClientList() to bssInitializeClientList()
-**
-** 02 07 2013 cp.wu
-** [BORA00002253] [MT6630 Wi-Fi][Driver][Firmware] Add NLO and timeout mechanism to SCN module
-** add join timeout check for retrying
-**
-** 02 06 2013 cp.wu
-** [BORA00002253] [MT6630 Wi-Fi][Driver][Firmware] Add NLO and timeout mechanism to SCN module
-** change BSS-INFO/STA-REC update sequence:
-** always update STA-REC then BSS-INFO
-**
-** 01 23 2013 cp.wu
-** [BORA00002253] [MT6630 Wi-Fi][Driver][Firmware] Add NLO and timeout mechanism to SCN module
-** modify AIS behavior: stop join trial if failed
-**
-** 01 22 2013 cp.wu
-** [BORA00002253] [MT6630 Wi-Fi][Driver][Firmware] Add NLO and timeout mechanism to SCN module
-** modification for ucBssIndex migration
-**
-** 01 21 2013 cm.chang
-** [BORA00002149] [MT6630 Wi-Fi] Initial software development
-** 1. Create rP2pDevInfo structure
-** 2. Support 80/160 MHz channel bandwidth for channel privilege
-**
-** 01 17 2013 cm.chang
-** [BORA00002149] [MT6630 Wi-Fi] Initial software development
-** Use ucBssIndex to replace eNetworkTypeIndex
-**
-** 01 03 2013 cp.wu
-** [BORA00002253] [MT6630 Wi-Fi][Driver][Firmware] Add NLO and timeout mechanism to SCN module
-** carry timeout value and channel dwell time value to scan module
-**
-** 10 31 2012 cp.wu
-** [BORA00002227] [MT6630 Wi-Fi][Driver] Update for Makefile and HIFSYS modifications
-** code sync..
-**
-** 09 17 2012 cm.chang
-** [BORA00002149] [MT6630 Wi-Fi] Initial software development
-** Duplicate source from MT6620 v2.3 driver branch
-** (Davinci label: MT6620_WIFI_Driver_V2_3_120913_1942_As_MT6630_Base)
-**
-** 08 24 2012 cp.wu
-** [WCXRP00001269] [MT6620 Wi-Fi][Driver] cfg80211 porting merge back to DaVinci
-** .
-**
-** 08 24 2012 cp.wu
-** [WCXRP00001269] [MT6620 Wi-Fi][Driver] cfg80211 porting merge back to DaVinci
-** cfg80211 support merge back from ALPS.JB to DaVinci - MT6620 Driver v2.3 branch.
-**
-** 08 07 2012 cp.wu
-** [WCXRP00001086] [MT6620 Wi-Fi][Driver] On Android,
-** indicate an extra DISCONNECT for REASSOCIATED cases as an explicit trigger for Android framework
-** remove unnecessary driver workaround for WEP key change detection - it should be done by framework instead
- *
- * 04 20 2012 cp.wu
- * [WCXRP00000913] [MT6620 Wi-Fi] create repository of source code dedicated for MT6620 E6 ASIC
- * correct macro
- *
- * 01 16 2012 cp.wu
- * [MT6620 Wi-Fi][Driver] API and behavior modification for preferred band configuration
- * with corresponding network configuration
- * add wlanSetPreferBandByNetwork() for glue layer to invoke for setting preferred band configuration
- * corresponding to network type.
- *
- * 11 24 2011 wh.su
- * [WCXRP00001078] [MT6620 Wi-Fi][Driver] Adding the mediatek log improment support : XLOG
- * Adjust code for DBG and CONFIG_XLOG.
- *
- * 11 22 2011 cp.wu
- * [WCXRP00001120] [MT6620 Wi-Fi][Driver] Modify roaming to AIS state transition from synchronous to asynchronous
- * approach to avoid incomplete state termination
- * 1. change RDD related compile option brace position.
- * 2. when roaming is triggered, ask AIS to transit immediately only when AIS is in Normal TR state without
- *     join timeout timer ticking
- * 3. otherwise, insert AIS_REQUEST into pending request queue
- *
- * 11 11 2011 wh.su
- * [WCXRP00001078] [MT6620 Wi-Fi][Driver] Adding the mediatek log improment support : XLOG
- * modify the xlog related code.
- *
- * 11 04 2011 cp.wu
- * [WCXRP00001086] [MT6620 Wi-Fi][Driver] On Android, indicate an extra DISCONNECT for
- * REASSOCIATED cases as an explicit trigger for Android framework
- * correct reference to BSSID field in Association-Response frame.
- *
- * 11 04 2011 cp.wu
- * [WCXRP00001086] [MT6620 Wi-Fi][Driver]
- * 1. for DEAUTH/DISASSOC cases, indicate for DISCONNECTION immediately.
- * 2. (Android only)
- *
- * 11 02 2011 wh.su
- * [WCXRP00001078] [MT6620 Wi-Fi][Driver] Adding the mediatek log improment support : XLOG
- * adding the code for XLOG.
- *
- * 10 26 2011 tsaiyuan.hsu
- * [WCXRP00001064] [MT6620 Wi-Fi][DRV]] add code with roaming awareness when disconnecting AIS network
- * be aware roaming when disconnecting AIS network.
- *
- * 10 25 2011 cm.chang
- * [WCXRP00001058] [All Wi-Fi][Driver] Fix sta_rec's phyTypeSet and OBSS scan in AP mode
- * STA_REC shall be NULL for Beacon's MSDU
- *
- * 10 13 2011 cp.wu
- * [MT6620 Wi-Fi][Driver] Reduce join failure count limit to 2 for faster re-join for other BSS
- * 1. short join failure count limit to 2
- * 2. treat join timeout as kind of join failure as well
- *
- * 10 12 2011 wh.su
- * [WCXRP00001036] [MT6620 Wi-Fi][Driver][FW] Adding the 802.11w code for MFP
- * adding the 802.11w related function and define .
- *
- * 09 30 2011 cm.chang
- * [WCXRP00001020] [MT6620 Wi-Fi][Driver] Handle secondary channel offset of AP in 5GHz band
- * .
- *
- * 09 20 2011 tsaiyuan.hsu
- * [WCXRP00000931] [MT5931 Wi-Fi][DRV/FW] add swcr to disable roaming from driver
- * change window registry of driver for roaming.
- *
- * 09 20 2011 cm.chang
- * [WCXRP00000997] [MT6620 Wi-Fi][Driver][FW] Handle change of BSS preamble type and slot time
- * Handle client mode about preamble type and slot time
- *
- * 09 08 2011 tsaiyuan.hsu
- * [WCXRP00000972] [MT6620 Wi-Fi][DRV]] check if roaming occurs after join failure to avoid state incosistence.
- * check if roaming occurs after join failure to avoid deactivation of network.
- *
- * 08 24 2011 chinghwa.yu
- * [WCXRP00000612] [MT6620 Wi-Fi] [FW] CSD update SWRDD algorithm
- * Update RDD test mode cases.
- *
- * 08 16 2011 tsaiyuan.hsu
- * [WCXRP00000931] [MT5931 Wi-Fi][DRV/FW] add swcr to disable roaming from driver
- * EnableRoaming in registry is deprecated.
- *
- * 08 16 2011 tsaiyuan.hsu
- * [WCXRP00000931] [MT5931 Wi-Fi][DRV/FW] add swcr to disable roaming from driver
- * use registry to enable or disable roaming.
- *
- * 07 07 2011 cp.wu
- * [WCXRP00000840] [MT6620 Wi-Fi][Driver][AIS]
- * stop timer when joining operation is failed due to try count exceeds limitation
- *
- * 06 28 2011 cp.wu
- * [WCXRP00000815] [MT6620 Wi-Fi][Driver]
- * do not handle SCAN request immediately after connected to increase the probability of receiving 1st beacon frame.
- *
- * 06 23 2011 cp.wu
- * [WCXRP00000798] [MT6620 Wi-Fi][Firmware] Follow-ups for WAPI frequency offset workaround in firmware SCN module
- * change parameter name from PeerAddr to BSSID
- *
- * 06 20 2011 cp.wu
- * [WCXRP00000798] [MT6620 Wi-Fi][Firmware] Follow-ups for WAPI frequency offset workaround in firmware SCN module
- * 1. specify target's BSSID when requesting channel privilege.
- * 2. pass BSSID information to firmware domain
- *
- * 06 16 2011 cp.wu
- * [WCXRP00000782] [MT6620 Wi-Fi][AIS] Treat connection at higher priority over scanning to avoid WZC connection timeout
- * ensure DEAUTH is always sent before establish a new connection
- *
- * 06 16 2011 cp.wu
- * [WCXRP00000782] [MT6620 Wi-Fi][AIS] Treat connection at higher priority over scanning to avoid WZC connection timeout
- * typo fix: a right brace is missed.
- *
- * 06 16 2011 cp.wu
- * [WCXRP00000782] [MT6620 Wi-Fi][AIS] Treat connection at higher priority over scanning to avoid WZC connection timeout
- * When RECONNECT request is identified as disconnected, it is necessary to check for pending scan request.
- *
- * 06 16 2011 cp.wu
- * [WCXRP00000757] [MT6620 Wi-Fi][Driver][SCN] take use of RLM API to filter out BSS in disallowed channels
- * mark fgIsTransition as TRUE for state rolling.
- *
- * 06 16 2011 cp.wu
- * [WCXRP00000782] [MT6620 Wi-Fi][AIS] Treat connection at higher priority over scanning to avoid WZC connection timeout
- * always check for pending scan after switched into NORMAL_TR state.
- *
- * 06 14 2011 cp.wu
- * [WCXRP00000782] [MT6620 Wi-Fi][AIS] Treat connection at higher priority over scanning to avoid WZC connection timeout
- * always treat connection request at higher priority over scanning request
- *
- * 06 09 2011 tsaiyuan.hsu
- * [WCXRP00000760] [MT5931 Wi-Fi][FW] Refine rxmHandleMacRxDone to reduce code size
- * move send_auth at rxmHandleMacRxDone in firmware to driver to reduce code size.
- *
- * 06 02 2011 cp.wu
- * [WCXRP00000681] [MT5931][Firmware] HIF code size reduction
- * eliminate unused parameters for SAA-FSM
- *
- * 05 18 2011 cp.wu
- * [WCXRP00000732] [MT6620 Wi-Fi][AIS]
- * change SCAN handling behavior when followed by a CONNECT/DISCONNECT requests by pending instead of dropping.
- *
- * 05 17 2011 cp.wu
- * [WCXRP00000732] [MT6620 Wi-Fi][AIS]
- * when TX DONE status is TX_RESULT_DROPPED_IN_DRIVER, no need to switch back to IDLE state.
- *
- * 04 14 2011 cm.chang
- * [WCXRP00000634] [MT6620 Wi-Fi][Driver][FW] 2nd BSS will not support 40MHz bandwidth for concurrency
- * .
- *
- * 04 13 2011 george.huang
- * [WCXRP00000628] [MT6620 Wi-Fi][FW][Driver] Modify U-APSD setting to default OFF
- * remove assert
- *
- * 03 18 2011 cp.wu
- * [WCXRP00000575] [MT6620 Wi-Fi][Driver][AIS] reduce memory usage when generating mailbox message for scan request
- * when there is no IE needed for probe request, then request a smaller memory for mailbox message
- *
- * 03 17 2011 chinglan.wang
- * [WCXRP00000570] [MT6620 Wi-Fi][Driver] Add Wi-Fi Protected Setup v2.0 feature
- * .
- *
- * 03 17 2011 chinglan.wang
- * [WCXRP00000570] [MT6620 Wi-Fi][Driver] Add Wi-Fi Protected Setup v2.0 feature
- * .
- *
- * 03 16 2011 tsaiyuan.hsu
- * [WCXRP00000517] [MT6620 Wi-Fi][Driver][FW] Fine Tune Performance of Roaming
- * remove obsolete definition and unused variables.
- *
- * 03 11 2011 cp.wu
- * [WCXRP00000535] [MT6620 Wi-Fi][Driver] Fixed channel operation when AIS and Tethering are operating concurrently
- * When fixed channel operation is necessary, AIS-FSM would scan and only connect for BSS on the specific channel
- *
- * 03 09 2011 tsaiyuan.hsu
- * [WCXRP00000517] [MT6620 Wi-Fi][Driver][FW] Fine Tune Performance of Roaming
- * avoid clearing fgIsScanReqIssued so as to add scan results.
- *
- * 03 07 2011 terry.wu
- * [WCXRP00000521] [MT6620 Wi-Fi][Driver] Remove non-standard debug message
- * Toggle non-standard debug messages to comments.
- *
- * 03 04 2011 tsaiyuan.hsu
- * [WCXRP00000517] [MT6620 Wi-Fi][Driver][FW] Fine Tune Performance of Roaming
- * reset retry conter of attemp to connect to ap after completion of join.
- *
- * 03 04 2011 cp.wu
- * [WCXRP00000515] [MT6620 Wi-Fi][Driver] Surpress compiler warning which is identified by GNU compiler collection
- * surpress compile warning occurred when compiled by GNU compiler collection.
- *
- * 03 02 2011 cp.wu
- * [WCXRP00000503] [MT6620 Wi-Fi][Driver]
- * use RCPI brought by ASSOC-RESP after connection is built as initial RCPI to avoid using a uninitialized MAC-RX RCPI.
- *
- * 02 26 2011 tsaiyuan.hsu
- * [WCXRP00000391] [MT6620 Wi-Fi][FW] Add Roaming Support
- * not send disassoc or deauth to leaving AP so as to improve performace of roaming.
- *
- * 02 23 2011 cp.wu
- * [WCXRP00000487] [MT6620 Wi-Fi][Driver][AIS]
- * when handling reconnect request, set fgTryScan as TRUE
- *
- * 02 22 2011 cp.wu
- * [WCXRP00000487] [MT6620 Wi-Fi][Driver][AIS]
- * handle SCAN and RECONNECT with a FIFO approach.
- *
- * 02 09 2011 tsaiyuan.hsu
- * [WCXRP00000392] [MT6620 Wi-Fi][Driver] Add Roaming Support
- * Check if prRegInfo is null or not before initializing roaming parameters.
- *
- * 02 01 2011 cp.wu
- * [WCXRP00000416] [MT6620 Wi-Fi][Driver]
- * treat "unable to find BSS" as connection trial to prevent infinite reconnection trials.
- *
- * 01 27 2011 tsaiyuan.hsu
- * [WCXRP00000392] [MT6620 Wi-Fi][Driver] Add Roaming Support
- * add roaming fsm
- * 1. not support 11r, only use strength of signal to determine roaming.
- * 2. not enable CFG_SUPPORT_ROAMING until completion of full test.
- * 3. in 6620, adopt work-around to avoid sign extension problem of cck of hw
- * 4. assume that change of link quality in smooth way.
- *
- * 01 26 2011 yuche.tsai
- * [WCXRP00000388] [Volunteer Patch][MT6620][Driver/Fw] change Station Type in station record.
- * .
- *
- * 01 25 2011 yuche.tsai
- * [WCXRP00000388] [Volunteer Patch][MT6620][Driver/Fw] change Station Type in station record.
- * Fix Compile Error when DBG is disabled.
- *
- * 01 25 2011 yuche.tsai
- * [WCXRP00000388] [Volunteer Patch][MT6620][Driver/Fw] change Station Type in station record.
- * Change Station Type in Station Record, Modify MACRO definition for getting station type & network type index & Role.
- *
- * 01 14 2011 cp.wu
- * [WCXRP00000359] [MT6620 Wi-Fi][Driver] add an extra state to ensure DEAUTH frame is always sent
- * Add an extra state to guarantee DEAUTH frame is sent then connect to new BSS.
- * This change is due to WAPI AP needs DEAUTH frame as a necessary step in handshaking protocol.
- *
- * 01 11 2011 cp.wu
- * [WCXRP00000307] [MT6620 Wi-Fi][SQA]WHQL test .2c_wlan_adhoc case fail.
- * [IBSS] when merged in, the bss state should be updated to firmware to pass WHQL adhoc failed item
- *
- * 01 10 2011 cp.wu
- * [WCXRP00000351] [MT6620 Wi-Fi][Driver]
- * remove from scanning result when the BSS is disconnected due to beacon timeout.
- *
- * 01 03 2011 cp.wu
- * [WCXRP00000337] [MT6620 Wi-FI][Driver]
- * do not invoke cnmStaRecResetStatus() directly, nicUpdateBss will do the things after bss is disconnected
- *
- * 12 30 2010 cp.wu
- * [WCXRP00000270] [MT6620 Wi-Fi][Driver] Clear issues after concurrent networking support has been merged
- *
- *
- * 12 27 2010 cp.wu
- * [WCXRP00000269] [MT6620 Wi-Fi][Driver][Firmware] Prepare for v1.1 branch release
- * add DEBUGFUNC() macro invoking for more detailed debugging information
- *
- * 12 23 2010 george.huang
- * [WCXRP00000152] [MT6620 Wi-Fi] AP mode power saving function
- * 1. update WMM IE parsing, with ASSOC REQ handling
- * 2. extend U-APSD parameter passing from driver to FW
- *
- * 12 17 2010 cp.wu
- * [WCXRP00000270] [MT6620 Wi-Fi][Driver] Clear issues after concurrent networking support has been merged
- * before BSS disconnection is indicated to firmware, all correlated peer should be cleared and freed
- *
- * 12 07 2010 cm.chang
- * [WCXRP00000239] MT6620 Wi-Fi][Driver][FW] Merge concurrent branch back to maintrunk
- * 1. BSSINFO include RLM parameter
- * 2. free all sta records when network is disconnected
- *
- * 11 25 2010 yuche.tsai
- * NULL
- * Update SLT Function for QoS Support and not be affected by fixed rate function.
- *
- * 11 25 2010 cp.wu
- * [WCXRP00000208] [MT6620 Wi-Fi][Driver] Add scanning with specified SSID to AIS FSM
- * add scanning with specified SSID facility to AIS-FSM
- *
- * 11 01 2010 cp.wu
- * [WCXRP00000056] [MT6620 Wi-Fi][Driver]
- * 1) Query link speed (TX rate) from firmware directly with buffering mechanism to reduce overhead
- * 2) Remove CNM CH-RECOVER event handling
- * 3) cfg read/write API renamed with kal prefix for unified naming rules.
- *
- * 10 26 2010 cp.wu
- * [WCXRP00000056] [MT6620 Wi-Fi][Driver]
- * 1) update NVRAM content template to ver 1.02
- * 2) add compile option for querying NIC capability (default: off)
- * 3) modify AIS 5GHz support to run-time option, which could be turned on by registry or NVRAM setting
- * 4) correct auto-rate compiler error under linux (treat warning as error)
- * 5) simplify usage of NVRAM and REG_INFO_T
- * 6) add version checking between driver and firmware
- *
- * 10 14 2010 wh.su
- * [WCXRP00000097] [MT6620 Wi-Fi] [Driver] Fixed the P2P not setting the fgIsChannelExt value make scan not abort
- * initial the fgIsChannelExt value.
- *
- * 10 08 2010 cp.wu
- * [WCXRP00000087] [MT6620 Wi-Fi][Driver] Cannot connect to 5GHz AP, driver will cause FW assert.
- * correct erroneous logic: specifying eBand with incompatible eSco
- *
- * 10 04 2010 cp.wu
- * [WCXRP00000077] [MT6620 Wi-Fi][Driver][FW]
- * remove ENUM_NETWORK_TYPE_T definitions
- *
- * 09 27 2010 chinghwa.yu
- * [WCXRP00000063] Update BCM CoEx design and settings[WCXRP00000065] Update BoW design and settings
- * Update BCM/BoW design and settings.
- *
- * 09 23 2010 cp.wu
- * [WCXRP00000049] [MT6620 Wi-Fi][Driver] Adhoc cannot be created successfully.
- * keep IBSS-ALONE state retrying until further instruction is received
- *
- * 09 21 2010 cp.wu
- * [WCXRP00000053] [MT6620 Wi-Fi][Driver]
- * Do a complete reset with STA-REC null checking for RF test re-entry
- *
- * 09 09 2010 yuche.tsai
- * NULL
- * Fix NULL IE Beacon issue. Sync Beacon Content to FW before enable beacon.
- * Both in IBSS Create & IBSS Merge
- *
- * 09 09 2010 cp.wu
- * NULL
- * frequency is in unit of KHz thus no need to divide 1000 once more.
- *
- * 09 06 2010 cp.wu
- * NULL
- * 1) initialize for correct parameter even for disassociation.
- * 2) AIS-FSM should have a limit on trials to build connection
- *
- * 09 03 2010 kevin.huang
- * NULL
- * Refine #include sequence and solve recursive/nested #include issue
- *
- * 08 30 2010 cp.wu
- * NULL
- * eliminate klockwork errors
- *
- * 08 29 2010 yuche.tsai
- * NULL
- * Finish SLT TX/RX & Rate Changing Support.
- *
- * 08 25 2010 cp.wu
- * NULL
- * add option for enabling AIS 5GHz scan
- *
- * 08 25 2010 cp.wu
- * NULL
- * [AIS-FSM]
- *
- * 08 25 2010 george.huang
- * NULL
- * update OID/ registry control path for PM related settings
- *
- * 08 24 2010 cm.chang
- * NULL
- * Support RLM initail channel of Ad-hoc, P2P and BOW
- *
- * 08 20 2010 cm.chang
- * NULL
- * Migrate RLM code to host from FW
- *
- * 08 12 2010 cp.wu
- * NULL
- * check-in missed files.
- *
- * 08 12 2010 kevin.huang
- * NULL
- * Refine bssProcessProbeRequest() and bssSendBeaconProbeResponse()
- *
- * 08 09 2010 cp.wu
- * NULL
- * reset fgIsScanReqIssued when abort request is received right after join completion.
- *
- * 08 03 2010 cp.wu
- * NULL
- * surpress compilation warning.
- *
- * 08 02 2010 cp.wu
- * NULL
- * comment out deprecated members in BSS_INFO, which are only used by firmware rather than driver.
- *
- * 07 30 2010 cp.wu
- * NULL
- * 1) BoW wrapper: use definitions instead of hard-coded constant for error code
- * 2) AIS-FSM: eliminate use of desired RF parameters, use prTargetBssDesc instead
- * 3) add handling for RX_PKT_DESTINATION_HOST_WITH_FORWARD for GO-broadcast frames
- *
- * 07 29 2010 cp.wu
- * NULL
- * eliminate u4FreqInKHz usage, combined into rConnections.ucAdHoc*
- *
- * 07 29 2010 cp.wu
- * NULL
- * allocate on MGMT packet for IBSS beaconing.
- *
- * 07 29 2010 cp.wu
- * NULL
- * [AIS-FSM] fix: when join failed, release channel privilege as well
- *
- * 07 28 2010 cp.wu
- * NULL
- * reuse join-abort sub-procedure to reduce code size.
- *
- * 07 28 2010 cp.wu
- * NULL
- * 1) eliminate redundant variable eOPMode in prAdapter->rWlanInfo
- * 2) change nicMediaStateChange() API prototype
- *
- * 07 26 2010 cp.wu
- *
- * AIS-FSM: when scan request is coming in the 1st 5 seconds of channel privilege period,
- * just pend it til 5-sec. period finishes
- *
- * 07 26 2010 cp.wu
- *
- * AIS-FSM FIX: return channel privilege even when the privilege is not granted yet
- * QM: qmGetFrameAction() won't assert when corresponding STA-REC index is not found
- *
- * 07 26 2010 cp.wu
- *
- * re-commit code logic being overwriten.
- *
- * 07 24 2010 wh.su
- *
- * .support the Wi-Fi RSN
- *
- * 07 23 2010 cp.wu
- *
- * 1) re-enable AIS-FSM beacon timeout handling.
- * 2) scan done API revised
- *
- * 07 23 2010 cp.wu
- *
- * 1) enable Ad-Hoc
- * 2) disable beacon timeout handling temporally due to unexpected beacon timeout event.
- *
- * 07 23 2010 cp.wu
- *
- * indicate scan done for linux wireless extension
- *
- * 07 23 2010 cp.wu
- *
- * add AIS-FSM handling for beacon timeout event.
- *
- * 07 22 2010 cp.wu
- *
- * 1) refine AIS-FSM indent.
- * 2) when entering RF Test mode, flush 802.1X frames as well
- * 3) when entering D3 state, flush 802.1X frames as well
- *
- * 07 21 2010 cp.wu
- *
- * separate AIS-FSM states into different cases of channel request.
- *
- * 07 21 2010 cp.wu
- *
- * 1) change BG_SCAN to ONLINE_SCAN for consistent term
- * 2) only clear scanning result when scan is permitted to do
- *
- * 07 20 2010 cp.wu
- *
- * 1) [AIS] when new scan is issued, clear currently available scanning result except the connected one
- * 2) refine disconnection behaviour when issued during BG-SCAN process
- *
- * 07 20 2010 cp.wu
- *
- * 1) bugfix: do not stop timer for join after switched into normal_tr state, for providing chance for DHCP handshasking
- * 2) modify rsnPerformPolicySelection() invoking
- *
- * 07 19 2010 cp.wu
- *
- * 1) init AIS_BSS_INFO as channel number = 1 with band = 2.4GHz
- * 2) correct typo
- *
- * 07 19 2010 wh.su
- *
- * update for security supporting.
- *
- * 07 19 2010 cp.wu
- *
- * [WPD00003833] [MT6620 and MT5931] Driver migration.
- * when IBSS is being merged-in, send command packet to PM for connected indication
- *
- * 07 19 2010 cp.wu
- *
- * [WPD00003833] [MT6620 and MT5931] Driver migration.
- * Add Ad-Hoc support to AIS-FSM
- *
- * 07 19 2010 jeffrey.chang
- *
- * Linux port modification
- *
- * 07 16 2010 cp.wu
- *
- * [WPD00003833] [MT6620 and MT5931] Driver migration.
- * bugfix for SCN migration
- * 1) modify QUEUE_CONCATENATE_QUEUES() so it could be used to concatence with an empty queue
- * 2) before AIS issues scan request, network(BSS) needs to be activated first
- * 3) only invoke COPY_SSID when using specified SSID for scan
- *
- * 07 15 2010 cp.wu
- *
- * [WPD00003833] [MT6620 and MT5931] Driver migration.
- * for AIS scanning, driver specifies no extra IE for probe request
- *
- * 07 15 2010 cp.wu
- *
- * [WPD00003833] [MT6620 and MT5931] Driver migration.
- * driver no longer generates probe request frames
- *
- * 07 14 2010 yarco.yang
- *
- * Remove CFG_MQM_MIGRATION
- *
- * 07 14 2010 cp.wu
- *
- * [WPD00003833] [MT6620 and MT5931] Driver migration.
- * Refine AIS-FSM by divided into more states
- *
- * 07 13 2010 cm.chang
- *
- * Rename MSG_CH_RELEASE_T to MSG_CH_ABORT_T
- *
- * 07 09 2010 cp.wu
- *
- * 1) separate AIS_FSM state for two kinds of scanning. (OID triggered scan, and scan-for-connection)
- * 2) eliminate PRE_BSS_DESC_T, Beacon/PrebResp is now parsed in single pass
- * 3) implment DRV-SCN module, currently only accepts single scan request,
- * other request will be directly dropped by returning BUSY
- *
- * 07 09 2010 george.huang
- *
- * [WPD00001556] Migrate PM variables from FW to driver: for composing QoS Info
- *
- * 07 08 2010 cp.wu
- *
- * [WPD00003833] [MT6620 and MT5931] Driver migration - move to new repository.
- *
- * 07 08 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * take use of RLM module for parsing/generating HT IEs for 11n capability
- *
- * 07 08 2010 cm.chang
- * [WPD00003841][LITE Driver] Migrate RLM/CNM to host driver
- * Rename MID_MNY_CNM_CH_RELEASE to MID_MNY_CNM_CH_ABORT
- *
- * 07 07 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * for first connection, if connecting failed do not enter into scan state.
- *
- * 07 06 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * once STA-REC is allocated and updated, invoke cnmStaRecChangeState() to sync. with firmware.
- *
- * 07 06 2010 george.huang
- * [WPD00001556]Basic power managemenet function
- * Update arguments for nicUpdateBeaconIETemplate()
- *
- * 07 06 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * STA-REC is maintained by CNM only.
- *
- * 07 05 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * remove unused definitions.
- *
- * 07 01 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * AIS-FSM integration with CNM channel request messages
- *
- * 07 01 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * implementation of DRV-SCN and related mailbox message handling.
- *
- * 06 30 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * sync. with CMD/EVENT document ver0.07.
- *
- * 06 29 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * 1) sync to. CMD/EVENT document v0.03
- * 2) simplify DTIM period parsing in scan.c only, bss.c no longer parses it again.
- * 3) send command packet to indicate FW-PM after
- *     a) 1st beacon is received after AIS has connected to an AP
- *     b) IBSS-ALONE has been created
- *     c) IBSS-MERGE has occurred
- *
- * 06 25 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * modify Beacon/ProbeResp to complete parsing,
- * because host software has looser memory usage restriction
- *
- * 06 23 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * integrate .
- *
- * 06 22 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * comment out RLM APIs by CFG_RLM_MIGRATION.
- *
- * 06 22 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * 1) add command warpper for STA-REC/BSS-INFO sync.
- * 2) enhance command packet sending procedure for non-oid part
- * 3) add command packet definitions for STA-REC/BSS-INFO sync.
- *
- * 06 21 2010 yarco.yang
- * [WPD00003837][MT6620]Data Path Refine
- * Support CFG_MQM_MIGRATION flag
- *
- * 06 21 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * add scan_fsm into building.
- *
- * 06 21 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * RSN/PRIVACY compilation flag awareness correction
- *
- * 06 18 2010 cm.chang
- * [WPD00003841][LITE Driver] Migrate RLM/CNM to host driver
- * Provide cnmMgtPktAlloc() and alloc/free function of msg/buf
- *
- * 06 18 2010 wh.su
- * [WPD00003840][MT6620 5931] Security migration
- * migration from MT6620 firmware.
- *
- * 06 15 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * add scan.c.
- *
- * 06 14 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * restore utility function invoking via hem_mbox to direct calls
- *
- * 06 11 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * auth.c is migrated.
- *
- * 06 11 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * add bss.c.
- *
- * 06 11 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * 1) migrate assoc.c.
- * 2) add ucTxSeqNum for tracking frames which needs TX-DONE awareness
- * 3) add configuration options for CNM_MEM and RSN modules
- * 4) add data path for management frames
- * 5) eliminate rPacketInfo of MSDU_INFO_T
- *
- * 06 10 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * change to enqueue TX frame infinitely.
- *
- * 06 10 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * 1) eliminate CFG_CMD_EVENT_VERSION_0_9
- * 2) when disconnected, indicate nic directly (no event is needed)
- *
- * 06 10 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * add buildable & linkable ais_fsm.c
- *
- * related reference are still waiting to be resolved
- *
- * 06 01 2010 cm.chang
- * [BORA00000018]Integrate WIFI part into BORA for the 1st time
- * Add conditionial compiling flag to choose default available bandwidth
- *
- * 05 28 2010 kevin.huang
- * [BORA00000794][WIFISYS][New Feature]Power Management Support
- * Add ClientList handling API - bssClearClientList, bssAddStaRecToClientList
- *
- * 05 24 2010 kevin.huang
- * [BORA00000794][WIFISYS][New Feature]Power Management Support
- * Refine authSendAuthFrame() for NULL STA_RECORD_T case and minimum deauth interval.
- *
- * 05 21 2010 kevin.huang
- * [BORA00000794][WIFISYS][New Feature]Power Management Support
- * Fix compile error if CFG_CMD_EVENT_VER_009 == 0 for prEventConnStatus->ucNetworkType.
- *
- * 05 21 2010 kevin.huang
- * [BORA00000794][WIFISYS][New Feature]Power Management Support
- * Refine txmInitWtblTxRateTable() - set TX initial rate according to AP's operation rate set
- *
- * 05 17 2010 kevin.huang
- * [BORA00000794][WIFISYS][New Feature]Power Management Support
- * Call pmAbort() and add ucNetworkType field in EVENT_CONNECTION_STATUS
- *
- * 05 14 2010 kevin.huang
- * [BORA00000794][WIFISYS][New Feature]Power Management Support
- * Fix compile warning - define of MQM_WMM_PARSING was removed
- *
- * 05 12 2010 kevin.huang
- * [BORA00000794][WIFISYS][New Feature]Power Management Support
- * Add Power Management - Legacy PS-POLL support.
- *
- * 04 28 2010 tehuang.liu
- * [BORA00000605][WIFISYS] Phase3 Integration
- * Removed the use of compiling flag MQM_WMM_PARSING
- *
- * 04 27 2010 kevin.huang
- * [BORA00000714][WIFISYS][New Feature]Beacon Timeout Support
- *
- * Fix typo
- *
- * 04 27 2010 kevin.huang
- * [BORA00000663][WIFISYS][New Feature] AdHoc Mode Support
- * Add Set Slot Time and Beacon Timeout Support for AdHoc Mode
- *
- * 04 19 2010 kevin.huang
- * [BORA00000714][WIFISYS][New Feature]Beacon Timeout Support
- * Add Send Deauth for Class 3 Error and Leave Network Support
- *
- * 04 15 2010 wh.su
- * [BORA00000680][MT6620] Support the statistic for Microsoft os query
- * fixed the protected bit at cap info for ad-hoc.
- *
- * 04 13 2010 kevin.huang
- * [BORA00000663][WIFISYS][New Feature] AdHoc Mode Support
- * Add new HW CH macro support
- *
- * 04 07 2010 chinghwa.yu
- * [BORA00000563]Add WiFi CoEx BCM module
- * Add TX Power Control RCPI function.
- *
- * 03 29 2010 wh.su
- * [BORA00000605][WIFISYS] Phase3 Integration
- * move the wlan table alloc / free to change state function.
- *
- * 03 25 2010 wh.su
- * [BORA00000676][MT6620] Support the frequency setting and query at build connection / connection event
- * modify the build connection and status event structure bu CMD_EVENT doc 0.09 draft, default is disable.
- *
- * 03 24 2010 wh.su
- * [BORA00000605][WIFISYS] Phase3 Integration
- * fixed some WHQL testing error.
- *
- * 03 24 2010 kevin.huang
- * [BORA00000654][WIFISYS][New Feature] CNM Module - Ch Manager Support
- * Add Set / Unset POWER STATE in AIS Network
- *
- * 03 16 2010 kevin.huang
- * [BORA00000663][WIFISYS][New Feature] AdHoc Mode Support
- * Add AdHoc Mode
- *
- * 03 10 2010 kevin.huang
- * [BORA00000654][WIFISYS][New Feature] CNM Module - Ch Manager Support
- * Add Channel Manager for arbitration of JOIN and SCAN Req
- *
- * 03 03 2010 kevin.huang
- * [BORA00000603][WIFISYS] [New Feature] AAA Module Support
- * Add PHY_CONFIG to change Phy Type
- *
- * 03 03 2010 chinghwa.yu
- * [BORA00000563]Add WiFi CoEx BCM module
- * Use bcmWiFiNotify to replace wifi_send_msg to pass information to BCM module.
- *
- * 03 03 2010 chinghwa.yu
- * [BORA00000563]Add WiFi CoEx BCM module
- * Remove wmt_task definition and add PTA function.
- *
- * 03 02 2010 tehuang.liu
- * [BORA00000569][WIFISYS] Phase 2 Integration Test
- * Init TXM and MQM testing procedures in aisFsmRunEventJoinComplete()
- *
- * 03 01 2010 tehuang.liu
- * [BORA00000569][WIFISYS] Phase 2 Integration Test
- * Modified aisUpdateBssInfo() to call TXM's functions for setting WTBL TX parameters
- *
- * 03 01 2010 wh.su
- * [BORA00000605][WIFISYS] Phase3 Integration
- * clear the pmkid cache while indicate media disconnect.
- *
- * 02 26 2010 tehuang.liu
- * [BORA00000569][WIFISYS] Phase 2 Integration Test
- * .
- *
- * 02 26 2010 tehuang.liu
- * [BORA00000569][WIFISYS] Phase 2 Integration Test
- * Enabled MQM parsing WMM IEs for non-AP mode
- *
- * 02 26 2010 kevin.huang
- * [BORA00000603][WIFISYS] [New Feature] AAA Module Support
- * Remove CFG_TEST_VIRTUAL_CMD and add support of Driver STA_RECORD_T activation
- *
- * 02 25 2010 wh.su
- * [BORA00000605][WIFISYS] Phase3 Integration
- * use the Rx0 dor event indicate.
- *
- * 02 23 2010 kevin.huang
- * [BORA00000603][WIFISYS] [New Feature] AAA Module Support
- * Support dynamic channel selection
- *
- * 02 23 2010 wh.su
- * [BORA00000621][MT6620 Wi-Fi] Add the RSSI indicate to avoid XP stalled for query rssi value
- * Adding the RSSI event support, using the HAL function to get the rcpi value and tranlsate to
- * RSSI and indicate to driver
- *
- * 02 12 2010 cm.chang
- * [BORA00000018]Integrate WIFI part into BORA for the 1st time
- * Use bss info array for concurrent handle
- *
- * 02 05 2010 kevin.huang
- * [BORA00000603][WIFISYS] [New Feature] AAA Module Support
- * Revise data structure to share the same BSS_INFO_T for avoiding coding error
- *
- * 02 04 2010 kevin.huang
- * [BORA00000603][WIFISYS] [New Feature] AAA Module Support
- * Add AAA Module Support, Revise Net Type to Net Type Index for array lookup
- *
- * 01 27 2010 tehuang.liu
- * [BORA00000569][WIFISYS] Phase 2 Integration Test
- * Set max AMDPU size supported by the peer to 64 KB,
- * removed mqmInit() and mqmTxSendAddBaReq() function calls in aisUpdateBssInfo()
- *
- * 01 27 2010 wh.su
- * [BORA00000476][Wi-Fi][firmware] Add the security module initialize code
- * add and fixed some security function.
- *
- * 01 22 2010 cm.chang
- * [BORA00000018]Integrate WIFI part into BORA for the 1st time
- * Support protection and bandwidth switch
- *
- * 01 20 2010 kevin.huang
- * [BORA00000569][WIFISYS] Phase 2 Integration Test
- * Add PHASE_2_INTEGRATION_WORK_AROUND and CFG_SUPPORT_BCM flags
- *
- * 01 15 2010 tehuang.liu
- * [BORA00000018]Integrate WIFI part into BORA for the 1st time
- * Configured the AMPDU factor to 3 for the APu1rwduu`wvpghlqg|q`mpdkb+ilp
- *
- * 01 14 2010 chinghwa.yu
- * [BORA00000563]Add WiFi CoEx BCM module
- * Add WiFi BCM module for the 1st time.
- *
- * 01 11 2010 kevin.huang
- * [BORA00000018]Integrate WIFI part into BORA for the 1st time
- * Add Deauth and Disassoc Handler
- *
- * 01 07 2010 kevin.huang
- * [BORA00000018]Integrate WIFI part into BORA for the 1st time
- * [BORA00000018] Integrate WIFI part into BORA for the 1st time
- *
- * Refine JOIN Complete and separate the function of Media State indication
- *
- * 01 04 2010 tehuang.liu
- * [BORA00000018]Integrate WIFI part into BORA for the 1st time
- * For working out the first connection Chariot-verified version
- *
- * 12 18 2009 cm.chang
- * [BORA00000018]Integrate WIFI part into BORA for the 1st time
- * .
- *
- * Dec 10 2009 mtk01088
- * [BORA00000476] [Wi-Fi][firmware] Add the security module initialize code
- * adding the sample code to update the wlan table rate,
- *
- * Dec 10 2009 mtk01104
- * [BORA00000018] Integrate WIFI part into BORA for the 1st time
- * Different function prototype of wifi_send_msg()
- *
- * Dec 9 2009 mtk01104
- * [BORA00000018] Integrate WIFI part into BORA for the 1st time
- * Call rlm related function to process HT info when join complete
- *
- * Dec 9 2009 mtk01088
- * [BORA00000476] [Wi-Fi][firmware] Add the security module initialize code
- * default the acquired wlan table entry code off
- *
- * Dec 9 2009 mtk01088
- * [BORA00000476] [Wi-Fi][firmware] Add the security module initialize code
- * adding the code to acquired the wlan table entry, and a sample code to update the BA bit at table
- *
- * Dec 7 2009 mtk01461
- * [BORA00000018] Integrate WIFI part into BORA for the 1st time
- * Fix the problem of prSwRfb overwrited by event packet in aisFsmRunEventJoinComplete()
- *
- * Dec 4 2009 mtk01088
- * [BORA00000476] [Wi-Fi][firmware] Add the security module initialize code
- * adding the code to integrate the security related code
- *
- * Dec 3 2009 mtk01461
- * [BORA00000018] Integrate WIFI part into BORA for the 1st time
- * Remove redundant declaration
- *
- * Dec 3 2009 mtk01461
- * [BORA00000018] Integrate WIFI part into BORA for the 1st time
- * Add code for JOIN init and JOIN complete
- *
- * Nov 30 2009 mtk01461
- * [BORA00000018] Integrate WIFI part into BORA for the 1st time
- * Rename u4RSSI to i4RSSI
- *
- * Nov 30 2009 mtk01461
- * [BORA00000018] Integrate WIFI part into BORA for the 1st time
- * Revise ENUM_MEDIA_STATE to ENUM_PARAM_MEDIA_STATE
- *
- * Nov 30 2009 mtk01461
- * [BORA00000018] Integrate WIFI part into BORA for the 1st time
- * Add fgIsScanReqIssued to CONNECTION_SETTINGS_T
- *
- * Nov 26 2009 mtk01461
- * [BORA00000018] Integrate WIFI part into BORA for the 1st time
- * Revise Virtual CMD handler due to structure changed
- *
- * Nov 25 2009 mtk01461
- * [BORA00000018] Integrate WIFI part into BORA for the 1st time
- * Add Virtual CMD & RESP for testing CMD PATH
- *
- * Nov 23 2009 mtk01461
- * [BORA00000018] Integrate WIFI part into BORA for the 1st time
- * Add aisFsmInitializeConnectionSettings()
- *
- * Nov 20 2009 mtk01461
- * [BORA00000018] Integrate WIFI part into BORA for the 1st time
- * Add CFG_TEST_MGMT_FSM flag for aisFsmTest()
- *
- * Nov 16 2009 mtk01461
- * [BORA00000018] Integrate WIFI part into BORA for the 1st time
- *
 */
 
 /*******************************************************************************
@@ -1161,6 +93,7 @@ static PUINT_8 apucDebugAisState[AIS_STATE_NUM] = {
 *                   F U N C T I O N   D E C L A R A T I O N S
 ********************************************************************************
 */
+static VOID aisFsmSetOkcTimeout(IN P_ADAPTER_T prAdapter, ULONG ulParam);
 static VOID aisFsmRunEventScanDoneTimeOut(IN P_ADAPTER_T prAdapter, ULONG ulParam);
 static VOID aisRemoveOldestBcnTimeout(P_AIS_FSM_INFO_T prAisFsmInfo);
 static VOID aisRemoveDisappearedBlacklist(P_ADAPTER_T prAdapter);
@@ -1348,6 +281,9 @@ VOID aisFsmInit(IN P_ADAPTER_T prAdapter)
 			  &prAisFsmInfo->rSecModeChangeTimer,
 			  (PFN_MGMT_TIMEOUT_FUNC) aisFsmRunEventSecModeChangeTimeout, (ULONG) NULL);
 #endif
+	cnmTimerInitTimer(prAdapter,
+				  &prAisFsmInfo->rWaitOkcPMKTimer,
+				  (PFN_MGMT_TIMEOUT_FUNC)aisFsmSetOkcTimeout, (ULONG) NULL);
 
 	/* 4 <1.2> Initiate PWR STATE */
 	SET_NET_PWR_STATE_IDLE(prAdapter, prAisBssInfo->ucBssIndex);
@@ -1437,6 +373,7 @@ VOID aisFsmUninit(IN P_ADAPTER_T prAdapter)
 #if CFG_SUPPORT_DETECT_SECURITY_MODE_CHANGE
 	cnmTimerStopTimer(prAdapter, &prAisFsmInfo->rSecModeChangeTimer);
 #endif
+	cnmTimerStopTimer(prAdapter, &prAisFsmInfo->rWaitOkcPMKTimer);
 
 	/* 4 <2> flush pending request */
 	aisFsmFlushRequest(prAdapter);
@@ -1492,6 +429,11 @@ VOID aisFsmStateInit_JOIN(IN P_ADAPTER_T prAdapter, P_BSS_DESC_T prBssDesc)
 	prStaRec = bssCreateStaRecFromBssDesc(prAdapter,
 					      STA_TYPE_LEGACY_AP, prAdapter->prAisBssInfo->ucBssIndex, prBssDesc);
 
+	if (prStaRec == NULL) {
+		DBGLOG(AIS, WARN, "Create station record fail\n");
+		return;
+	}
+
 	prAisFsmInfo->prTargetStaRec = prStaRec;
 
 	/* 4 <2.1> sync. to firmware domain */
@@ -1537,7 +479,6 @@ VOID aisFsmStateInit_JOIN(IN P_ADAPTER_T prAdapter, P_BSS_DESC_T prBssDesc)
 
 	} else {
 		ASSERT(prBssDesc->eBSSType == BSS_TYPE_INFRASTRUCTURE);
-		ASSERT(!prBssDesc->fgIsConnected);
 
 		DBGLOG(AIS, LOUD, "JOIN INIT: AUTH TYPE = %d for Roaming\n",
 				   prAisSpecificBssInfo->ucRoamingAuthTypes);
@@ -1725,6 +666,10 @@ VOID aisFsmStateInit_IBSS_MERGE(IN P_ADAPTER_T prAdapter, P_BSS_DESC_T prBssDesc
 	/* 4 <2> Setup corresponding STA_RECORD_T */
 	prStaRec = bssCreateStaRecFromBssDesc(prAdapter,
 					      STA_TYPE_ADHOC_PEER, prAdapter->prAisBssInfo->ucBssIndex, prBssDesc);
+	if (!prStaRec) {
+		DBGLOG(AIS, WARN, "Create station record fail\n");
+		return;
+	}
 
 	prStaRec->fgIsMerging = TRUE;
 
@@ -2011,7 +956,6 @@ VOID aisFsmSteps(IN P_ADAPTER_T prAdapter, ENUM_AIS_STATE_T eNextState)
 	UINT_16 u2ScanIELen;
 
 	BOOLEAN fgIsTransition = (BOOLEAN) FALSE;
-	OS_SYSTIME rCurrentTime;
 
 	DEBUGFUNC("aisFsmSteps()");
 
@@ -2038,8 +982,6 @@ VOID aisFsmSteps(IN P_ADAPTER_T prAdapter, ENUM_AIS_STATE_T eNextState)
 
 		aisCheckPostponedDisconnTimeout(prAdapter, prAisFsmInfo);
 
-		GET_CURRENT_SYSTIME(&rCurrentTime);
-
 		/* Do tasks of the State that we just entered */
 		switch (prAisFsmInfo->eCurrentState) {
 			/* NOTE(Kevin): we don't have to rearrange the sequence of following
@@ -2051,6 +993,10 @@ VOID aisFsmSteps(IN P_ADAPTER_T prAdapter, ENUM_AIS_STATE_T eNextState)
 			prAisReq = aisFsmGetNextRequest(prAdapter);
 			cnmTimerStopTimer(prAdapter, &prAisFsmInfo->rScanDoneTimer);
 
+			if (prAisReq)
+				DBGLOG(AIS, TRACE, "eReqType=%d, fgIsConnReqIssued=%d, DisByNonRequest=%d\n",
+				prAisReq->eReqType, prConnSettings->fgIsConnReqIssued,
+				prConnSettings->fgIsDisconnectedByNonRequest);
 			if (prAisReq == NULL || prAisReq->eReqType == AIS_REQUEST_RECONNECT) {
 				if (prConnSettings->fgIsConnReqIssued == TRUE &&
 				    prConnSettings->fgIsDisconnectedByNonRequest == FALSE) {
@@ -2157,8 +1103,8 @@ VOID aisFsmSteps(IN P_ADAPTER_T prAdapter, ENUM_AIS_STATE_T eNextState)
 					prAisFsmInfo->ucConnTrialCount = 0;
 
 					/* abort connection trial */
-					if (prConnSettings->eReConnectLevel < RECONNECT_LEVEL_INTER_DRIVER) {
-						prConnSettings->eReConnectLevel = RECONNECT_LEVEL_INTER_OTHER;
+					if (prConnSettings->eReConnectLevel < RECONNECT_LEVEL_BEACON_TIMEOUT) {
+						prConnSettings->eReConnectLevel = RECONNECT_LEVEL_ROAMING_FAIL;
 						prConnSettings->fgIsConnReqIssued = FALSE;
 					} else {
 						DBGLOG(AIS, INFO,
@@ -2312,6 +1258,26 @@ VOID aisFsmSteps(IN P_ADAPTER_T prAdapter, ENUM_AIS_STATE_T eNextState)
 					}
 				}
 			}
+			if (prConnSettings->fgUseOkc && prBssDesc) {
+				UINT_8 aucBuf[sizeof(PARAM_PMKID_CANDIDATE_LIST_T) + sizeof(PARAM_STATUS_INDICATION_T)];
+				P_PARAM_STATUS_INDICATION_T prStatusEvent = (P_PARAM_STATUS_INDICATION_T)aucBuf;
+				P_PARAM_PMKID_CANDIDATE_LIST_T prPmkidCandicate =
+					(P_PARAM_PMKID_CANDIDATE_LIST_T)(prStatusEvent+1);
+				UINT_32 u4Entry = 0;
+
+				if (rsnSearchPmkidEntry(prAdapter, prBssDesc->aucBSSID, &u4Entry) &&
+					prAdapter->rWifiVar.rAisSpecificBssInfo.arPmkidCache[u4Entry].fgPmkidExist)
+					break;
+				DBGLOG(AIS, INFO, "No PMK for %pM, try to generate a OKC PMK\n", prBssDesc->aucBSSID);
+				prStatusEvent->eStatusType = ENUM_STATUS_TYPE_CANDIDATE_LIST;
+				prPmkidCandicate->u4Version = 1;
+				prPmkidCandicate->u4NumCandidates = 1;
+				prPmkidCandicate->arCandidateList[0].u4Flags = 0; /* don't request preauth */
+				COPY_MAC_ADDR(prPmkidCandicate->arCandidateList[0].arBSSID, prBssDesc->aucBSSID);
+				kalIndicateStatusAndComplete(prAdapter->prGlueInfo,
+					 WLAN_STATUS_MEDIA_SPECIFIC_INDICATION, (PVOID)aucBuf, sizeof(aucBuf));
+				cnmTimerStartTimer(prAdapter, &prAisFsmInfo->rWaitOkcPMKTimer, AIS_WAIT_OKC_PMKID_SEC);
+			}
 
 			break;
 
@@ -2426,7 +1392,7 @@ VOID aisFsmSteps(IN P_ADAPTER_T prAdapter, ENUM_AIS_STATE_T eNextState)
 				P_RF_CHANNEL_INFO_T prChnlInfo = &prScanReqMsg->arChnlInfoList[0];
 				UINT_8 ucChnlNum = 0;
 
-				while (pucChnl[ucChnlNum] > 0 && ucChnlNum < CFG_NEIGHBOR_AP_CHANNEL_NUM) {
+				while (ucChnlNum < MAXIMUM_OPERATION_CHANNEL_LIST && pucChnl[ucChnlNum] > 0) {
 					prChnlInfo[ucChnlNum].ucChannelNum = pucChnl[ucChnlNum];
 					prChnlInfo[ucChnlNum].eBand = pucChnl[ucChnlNum] > 14 ? BAND_5G:BAND_2G4;
 					ucChnlNum++;
@@ -2446,7 +1412,7 @@ VOID aisFsmSteps(IN P_ADAPTER_T prAdapter, ENUM_AIS_STATE_T eNextState)
 				u4size = sizeof(channel_t->arChnlInfoList);
 
 				DBGLOG(AIS, TRACE,
-					"SCAN: channel num = %d, total size=%d\n",
+					"Partial Scan: ucChannelListNum=%d, total size=%d\n",
 					prScanReqMsg->ucChannelListNum, u4size);
 
 				kalMemCopy(&(prScanReqMsg->arChnlInfoList), &(channel_t->arChnlInfoList),
@@ -2458,52 +1424,57 @@ VOID aisFsmSteps(IN P_ADAPTER_T prAdapter, ENUM_AIS_STATE_T eNextState)
 
 				/* set scan channel type for partial scan */
 				prScanReqMsg->eScanChannel = SCAN_CHANNEL_SPECIFIED;
-			} else if (prAdapter->aePreferBand[prAdapter->prAisBssInfo->ucBssIndex] == BAND_NULL) {
-				if (prAdapter->fgEnable5GBand == TRUE)
-					prScanReqMsg->eScanChannel = SCAN_CHANNEL_FULL;
-				else
-					prScanReqMsg->eScanChannel = SCAN_CHANNEL_2G4;
-			} else if (prAdapter->aePreferBand[prAdapter->prAisBssInfo->ucBssIndex]
-					== BAND_2G4) {
-				prScanReqMsg->eScanChannel = SCAN_CHANNEL_2G4;
-			} else if (prAdapter->aePreferBand[prAdapter->prAisBssInfo->ucBssIndex]
-					== BAND_5G) {
-				prScanReqMsg->eScanChannel = SCAN_CHANNEL_5G;
 			} else {
-				prScanReqMsg->eScanChannel = SCAN_CHANNEL_FULL;
-				ASSERT(0);
+#if 0
+				aisFsmSetChannelInfo(prAdapter, prScanReqMsg, prAisFsmInfo->eCurrentState);
+#endif
+				if (prAdapter->aePreferBand[prAdapter->prAisBssInfo->ucBssIndex] == BAND_NULL) {
+					if (prAdapter->fgEnable5GBand == TRUE)
+						prScanReqMsg->eScanChannel = SCAN_CHANNEL_FULL;
+					else
+						prScanReqMsg->eScanChannel = SCAN_CHANNEL_2G4;
+				} else if (prAdapter->aePreferBand[prAdapter->prAisBssInfo->ucBssIndex]
+						== BAND_2G4) {
+					prScanReqMsg->eScanChannel = SCAN_CHANNEL_2G4;
+				} else if (prAdapter->aePreferBand[prAdapter->prAisBssInfo->ucBssIndex]
+						== BAND_5G) {
+					prScanReqMsg->eScanChannel = SCAN_CHANNEL_5G;
+				} else {
+					prScanReqMsg->eScanChannel = SCAN_CHANNEL_FULL;
+					ASSERT(0);
+				}
+
 			}
 
+			DBGLOG(AIS, TRACE, "Full2Partial eScanChannel = %d, ucChannelListNum=%d\n",
+				prScanReqMsg->eScanChannel, prScanReqMsg->ucChannelListNum);
 			/*Full2Partial at here, chech sould update full scan to partial scan or not*/
-			if ((prAisFsmInfo->eCurrentState == AIS_STATE_ONLINE_SCAN) &&
-				(prScanReqMsg->eScanChannel == SCAN_CHANNEL_FULL) &&
-				(prScanReqMsg->ucSSIDType == SCAN_REQ_SSID_WILDCARD) &&
-				(prScanReqMsg->ucSSIDNum == 0)) {
+			if ((prAisFsmInfo->eCurrentState == AIS_STATE_ONLINE_SCAN)
+				&& (prScanReqMsg->eScanChannel == SCAN_CHANNEL_FULL
+				|| prScanReqMsg->ucChannelListNum == 0)) {
 				/*this is a full scan*/
 				OS_SYSTIME rCurrentTime;
 				P_PARTIAL_SCAN_INFO channel_t;
-				P_GLUE_INFO_T pGlinfo;
+				P_GLUE_INFO_T prGlueInfo;
 				UINT_32 u4size;
 
-				DBGLOG(AIS, INFO, "Full2Partial eScanChannel = %d, ucSSIDNum=%d\n",
-					prScanReqMsg->eScanChannel, prScanReqMsg->ucSSIDNum);
-				pGlinfo = prAdapter->prGlueInfo;
+				prGlueInfo = prAdapter->prGlueInfo;
 				GET_CURRENT_SYSTIME(&rCurrentTime);
-				DBGLOG(AIS, TRACE, "Full2Partial LastFullST= %lld,CurrentT=%lld\n",
-					pGlinfo->u4LastFullScanTime, rCurrentTime);
-				if ((pGlinfo->u4LastFullScanTime == 0) ||
-					(CHECK_FOR_TIMEOUT(rCurrentTime, pGlinfo->u4LastFullScanTime,
+				DBGLOG(AIS, TRACE, "Full2Partial LastFullST=%u, CurrentT=%u\n",
+				       prGlueInfo->u4LastFullScanTime, rCurrentTime);
+				if ((prGlueInfo->u4LastFullScanTime == 0) ||
+					(CHECK_FOR_TIMEOUT(rCurrentTime, prGlueInfo->u4LastFullScanTime,
 						SEC_TO_SYSTIME(UPDATE_FULL_TO_PARTIAL_SCAN_TIMEOUT)))) {
 					/*first full scan during connected*/
 					/*or time over 60s from last full scan*/
 					DBGLOG(AIS, INFO, "Full2Partial not update full scan\n");
-					pGlinfo->u4LastFullScanTime = rCurrentTime;
-					pGlinfo->ucTrScanType = 1;
-					kalMemSet(pGlinfo->ucChannelNum, 0, FULL_SCAN_MAX_CHANNEL_NUM);
-					if (pGlinfo->puFullScan2PartialChannel != NULL) {
-						kalMemFree(pGlinfo->puFullScan2PartialChannel,
-							VIR_MEM_TYPE, sizeof(PARTIAL_SCAN_INFO));
-						pGlinfo->puFullScan2PartialChannel = NULL;
+					prGlueInfo->u4LastFullScanTime = rCurrentTime;
+					prGlueInfo->ucTrScanType = 1;
+					kalMemSet(prGlueInfo->ucChannelNum, 0, FULL_SCAN_MAX_CHANNEL_NUM);
+					if (prGlueInfo->puFullScan2PartialChannel != NULL) {
+						kalMemFree(prGlueInfo->puFullScan2PartialChannel,
+							   VIR_MEM_TYPE, sizeof(PARTIAL_SCAN_INFO));
+						prGlueInfo->puFullScan2PartialChannel = NULL;
 					}
 				} else {
 					DBGLOG(AIS, INFO, "Full2Partial update full scan to partial scan\n");
@@ -2511,18 +1482,18 @@ VOID aisFsmSteps(IN P_ADAPTER_T prAdapter, ENUM_AIS_STATE_T eNextState)
 					/*at here, we should update full scan to partial scan*/
 					aisGetAndSetScanChannel(prAdapter);
 
-					if (pGlinfo->puFullScan2PartialChannel != NULL) {
+					if (prGlueInfo->puFullScan2PartialChannel != NULL) {
 						PUINT_8 pChanneltmp;
 						/* update full scan to partial scan */
-						pChanneltmp = pGlinfo->puFullScan2PartialChannel;
+						pChanneltmp = prGlueInfo->puFullScan2PartialChannel;
 						channel_t = (P_PARTIAL_SCAN_INFO)pChanneltmp;
 
 						/* set partial scan */
 						prScanReqMsg->ucChannelListNum = channel_t->ucChannelListNum;
 						u4size = sizeof(channel_t->arChnlInfoList);
 
-						DBGLOG(AIS, TRACE, "Full2Partial ChList=%d,u4size=%d\n",
-							channel_t->ucChannelListNum, u4size);
+						DBGLOG(AIS, TRACE, "Full2Partial ChList=%d, u4size=%u\n",
+						       channel_t->ucChannelListNum, u4size);
 
 						kalMemCopy(&(prScanReqMsg->arChnlInfoList),
 							&(channel_t->arChnlInfoList), u4size);
@@ -2559,6 +1530,9 @@ VOID aisFsmSteps(IN P_ADAPTER_T prAdapter, ENUM_AIS_STATE_T eNextState)
 				return;
 			}
 
+			if (prAisFsmInfo->prTargetBssDesc == NULL)
+				break;
+
 			prMsgChReq->rMsgHdr.eMsgId = MID_MNY_CNM_CH_REQ;
 			prMsgChReq->ucBssIndex = prAdapter->prAisBssInfo->ucBssIndex;
 			prMsgChReq->ucTokenID = ++prAisFsmInfo->ucSeqNumOfChReq;
@@ -2583,7 +1557,6 @@ VOID aisFsmSteps(IN P_ADAPTER_T prAdapter, ENUM_AIS_STATE_T eNextState)
 			break;
 
 		case AIS_STATE_JOIN_FAILURE:
-			prAdapter->rWifiVar.rConnSettings.eReConnectLevel = RECONNECT_LEVEL_MIN;
 			prConnSettings->fgIsDisconnectedByNonRequest = TRUE;
 #if CFG_SELECT_BSS_BASE_ON_MULTI_PARAM
 			prConnSettings->ucSSIDLen = 0;
@@ -2950,7 +1923,8 @@ VOID aisFsmRunEventScanDone(IN P_ADAPTER_T prAdapter, IN P_MSG_HDR_T prMsgHdr)
 	eNextState = prAisFsmInfo->eCurrentState;
 
 	if (ucSeqNumOfCompMsg != prAisFsmInfo->ucSeqNumOfScanReq) {
-		DBGLOG(AIS, WARN, "SEQ NO of AIS SCN DONE MSG is not matched.\n");
+		DBGLOG(AIS, WARN, "SEQ NO of AIS SCN DONE MSG is not matched. Seq Num %d:%d\n",
+		       ucSeqNumOfCompMsg, prAisFsmInfo->ucSeqNumOfScanReq);
 	} else {
 		cnmTimerStopTimer(prAdapter, &prAisFsmInfo->rScanDoneTimer);
 		switch (prAisFsmInfo->eCurrentState) {
@@ -3057,7 +2031,8 @@ VOID aisFsmRunEventAbort(IN P_ADAPTER_T prAdapter, IN P_MSG_HDR_T prMsgHdr)
 		P_BSS_DESC_T prBss = prAisFsmInfo->prTargetBssDesc;
 
 	    if (prSta && prBss && prSta->u2ReasonCode == REASON_CODE_DISASSOC_AP_OVERLOAD) {
-			struct AIS_BLACKLIST_ITEM *prBlackList = aisAddBlacklist(prAdapter, prBss);
+			struct AIS_BLACKLIST_ITEM *prBlackList = aisAddBlacklist(prAdapter, prBss,
+										AIS_BLACK_LIST_FROM_DRIVER);
 
 			if (prBlackList)
 				prBlackList->u2DeauthReason = prSta->u2ReasonCode;
@@ -3090,8 +2065,13 @@ VOID aisFsmRunEventAbort(IN P_ADAPTER_T prAdapter, IN P_MSG_HDR_T prMsgHdr)
 	aisFsmInsertRequest(prAdapter, AIS_REQUEST_RECONNECT);
 
 	if (prAisFsmInfo->eCurrentState != AIS_STATE_DISCONNECTING) {
-		/* 4 <3> invoke abort handler */
-		aisFsmStateAbort(prAdapter, ucReasonOfDisconnect, fgDelayIndication);
+		if (ucReasonOfDisconnect != DISCONNECT_REASON_CODE_REASSOCIATION) {
+			/* 4 <3> invoke abort handler */
+			aisFsmStateAbort(prAdapter, ucReasonOfDisconnect, fgDelayIndication);
+		} else {
+			prAdapter->prAisBssInfo->ucReasonOfDisconnect = ucReasonOfDisconnect;
+			aisFsmSteps(prAdapter, AIS_STATE_IDLE);
+		}
 	}
 
 }				/* end of aisFsmRunEventAbort() */
@@ -3297,7 +2277,7 @@ enum _ENUM_AIS_STATE_T aisFsmJoinCompleteAction(IN struct _ADAPTER_T *prAdapter,
 	struct _SW_RFB_T *prAssocRspSwRfb;
 	struct _BSS_INFO_T *prAisBssInfo;
 	OS_SYSTIME rCurrentTime;
-	UINT_8 aucP2pSsid[] = CTIA_MAGIC_SSID;
+	UINT_8 aucP2pSsid[ELEM_MAX_LEN_SSID] = CTIA_MAGIC_SSID;
 
 	DEBUGFUNC("aisFsmJoinCompleteAction()");
 
@@ -3312,15 +2292,12 @@ enum _ENUM_AIS_STATE_T aisFsmJoinCompleteAction(IN struct _ADAPTER_T *prAdapter,
 	prAisBssInfo = prAdapter->prAisBssInfo;
 	eNextState = prAisFsmInfo->eCurrentState;
 
-#if CFG_SUPPORT_RN
-	GET_CURRENT_SYSTIME(&prAisBssInfo->rConnTime);
-#endif
-
 	do {
 		/* 4 <1> JOIN was successful */
 		if (prJoinCompMsg->rJoinStatus == WLAN_STATUS_SUCCESS) {
 
 #if CFG_SUPPORT_RN
+			GET_CURRENT_SYSTIME(&prAisBssInfo->rConnTime);
 			prAisBssInfo->fgDisConnReassoc = FALSE;
 #endif
 #if CFG_SUPPORT_DETECT_SECURITY_MODE_CHANGE
@@ -3378,7 +2355,8 @@ enum _ENUM_AIS_STATE_T aisFsmJoinCompleteAction(IN struct _ADAPTER_T *prAdapter,
 
 #if CFG_SUPPORT_ROAMING
 			/* if user space roaming is enabled, we should disable driver/fw roaming */
-			if (prAdapter->rWifiVar.rConnSettings.eConnectionPolicy != CONNECT_BY_BSSID)
+			if ((prAdapter->rWifiVar.rConnSettings.eConnectionPolicy != CONNECT_BY_BSSID)
+				&& prAdapter->rWifiVar.rRoamingInfo.fgDrvRoamingAllow)
 				roamingFsmRunEventStart(prAdapter);
 #endif /* CFG_SUPPORT_ROAMING */
 			if (aisFsmIsRequestPending(prAdapter, AIS_REQUEST_ROAMING_CONNECT, FALSE) == FALSE)
@@ -3419,8 +2397,10 @@ enum _ENUM_AIS_STATE_T aisFsmJoinCompleteAction(IN struct _ADAPTER_T *prAdapter,
 				/* ASSERT(prBssDesc); */
 				/* ASSERT(prBssDesc->fgIsConnecting); */
 				prBssDesc->ucJoinFailureCount++;
+				prBssDesc->u2StatusCode = prStaRec->u2StatusCode;
 				if (prBssDesc->ucJoinFailureCount >= SCN_BSS_JOIN_FAIL_THRESOLD) {
-					aisAddBlacklist(prAdapter, prBssDesc);
+					aisAddBlacklist(prAdapter, prBssDesc, AIS_BLACK_LIST_FROM_DRIVER);
+
 					GET_CURRENT_SYSTIME(&prBssDesc->rJoinFailTime);
 					DBGLOG(AIS, TRACE,
 					       "Bss " MACSTR " join fail %d times, temp disable it at time: %u\n",
@@ -3456,6 +2436,7 @@ enum _ENUM_AIS_STATE_T aisFsmJoinCompleteAction(IN struct _ADAPTER_T *prAdapter,
 								  prAisFsmInfo->rJoinReqTime,
 								  SEC_TO_SYSTIME(AIS_JOIN_TIMEOUT))) {
 					/* 4.a temrminate join operation */
+					prAdapter->rWifiVar.rConnSettings.eReConnectLevel = RECONNECT_LEVEL_MIN;
 					eNextState = AIS_STATE_JOIN_FAILURE;
 				} else {
 					/* 4.b send reconnect request */
@@ -3894,7 +2875,7 @@ VOID aisCheckPostponedDisconnTimeout(IN P_ADAPTER_T prAdapter, P_AIS_FSM_INFO_T 
 	if (prAisFsmInfo->eCurrentState == AIS_STATE_LOOKING_FOR)
 		prAisFsmInfo->eCurrentState = AIS_STATE_IDLE;
 	prConnSettings->fgIsDisconnectedByNonRequest = TRUE;
-	prAisBssInfo->u2DeauthReason = 100 * REASON_CODE_BEACON_TIMEOUT + prAisBssInfo->u2DeauthReason;
+	prAisBssInfo->u2DeauthReason = REASON_CODE_BEACON_TIMEOUT;
 #if CFG_SELECT_BSS_BASE_ON_MULTI_PARAM
 	prConnSettings->ucSSIDLen = 0;
 #endif
@@ -3994,8 +2975,9 @@ VOID aisUpdateBssInfoForJOIN(IN P_ADAPTER_T prAdapter, P_STA_RECORD_T prStaRec, 
 	if (prBssDesc) {
 		prBssDesc->fgIsConnecting = FALSE;
 		prBssDesc->fgIsConnected = TRUE;
-		aisRemoveBlackList(prAdapter, prBssDesc);
+		aisRemoveBlackList(prAdapter, prBssDesc, AIS_BLACK_LIST_FROM_DRIVER);
 		prBssDesc->ucJoinFailureCount = 0;
+		prBssDesc->u2StatusCode = 0;
 		/* 4 <4.1> Setup MIB for current BSS */
 		prAisBssInfo->u2BeaconInterval = prBssDesc->u2BeaconInterval;
 	} else {
@@ -4316,7 +3298,7 @@ BOOLEAN aisValidateProbeReq(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRfb, OUT
 VOID aisFsmDisconnect(IN P_ADAPTER_T prAdapter, IN BOOLEAN fgDelayIndication)
 {
 	P_BSS_INFO_T prAisBssInfo;
-	UINT_8 aucP2pSsid[] = CTIA_MAGIC_SSID;
+	UINT_8 aucP2pSsid[ELEM_MAX_LEN_SSID] = CTIA_MAGIC_SSID;
 
 	ASSERT(prAdapter);
 
@@ -4345,6 +3327,7 @@ VOID aisFsmDisconnect(IN P_ADAPTER_T prAdapter, IN BOOLEAN fgDelayIndication)
 				nicEnterCtiaMode(prAdapter, FALSE, FALSE);
 		}
 
+		scanRemoveConnFlagOfBssDescByBssid(prAdapter, prAisBssInfo->aucBSSID);
 		if (prAisBssInfo->ucReasonOfDisconnect == DISCONNECT_REASON_CODE_RADIO_LOST) {
 #if CFG_SUPPORT_RN
 			if (prAisBssInfo->fgDisConnReassoc == FALSE)
@@ -4360,8 +3343,6 @@ VOID aisFsmDisconnect(IN P_ADAPTER_T prAdapter, IN BOOLEAN fgDelayIndication)
 				aisFsmIsRequestPending(prAdapter, AIS_REQUEST_RECONNECT, TRUE);
 				aisFsmInsertRequest(prAdapter, AIS_REQUEST_RECONNECT);
 			}
-		} else {
-			scanRemoveConnFlagOfBssDescByBssid(prAdapter, prAisBssInfo->aucBSSID);
 		}
 
 		if (fgDelayIndication) {
@@ -4578,13 +3559,14 @@ VOID aisFsmRunEventJoinTimeout(IN P_ADAPTER_T prAdapter, ULONG ulParamPtr)
 
 	switch (prAisFsmInfo->eCurrentState) {
 	case AIS_STATE_JOIN:
-		DBGLOG(AIS, LOUD, "EVENT- JOIN TIMEOUT\n");
+		DBGLOG(AIS, WARN, "EVENT- JOIN TIMEOUT\n");
 
 		/* 1. Do abort JOIN */
 		aisFsmStateAbort_JOIN(prAdapter);
 
 		/* 2. Increase Join Failure Count */
-		aisAddBlacklist(prAdapter, prAisFsmInfo->prTargetBssDesc);
+		aisAddBlacklist(prAdapter, prAisFsmInfo->prTargetBssDesc, AIS_BLACK_LIST_FROM_DRIVER);
+
 		prAisFsmInfo->prTargetBssDesc->ucJoinFailureCount++;
 
 		if (prAisFsmInfo->prTargetBssDesc->ucJoinFailureCount < JOIN_MAX_RETRY_FAILURE_COUNT) {
@@ -4603,6 +3585,7 @@ VOID aisFsmRunEventJoinTimeout(IN P_ADAPTER_T prAdapter, ULONG ulParamPtr)
 			eNextState = AIS_STATE_WAIT_FOR_NEXT_SCAN;
 		} else {
 			/* 3.4 Retreat to AIS_STATE_JOIN_FAILURE to terminate join operation */
+			prAisFsmInfo->prTargetStaRec->u2StatusCode = STATUS_CODE_JOIN_TIMEOUT;
 			eNextState = AIS_STATE_JOIN_FAILURE;
 		}
 
@@ -4713,6 +3696,8 @@ VOID aisFsmScanRequest(IN P_ADAPTER_T prAdapter, IN P_PARAM_SSID_T prSsid, IN PU
 	prAisFsmInfo = &(prAdapter->rWifiVar.rAisFsmInfo);
 	prConnSettings = &(prAdapter->rWifiVar.rConnSettings);
 
+	DBGLOG(AIS, TRACE, "eCurrentState=%d, fgIsScanReqIssued=%d\n",
+		prAisFsmInfo->eCurrentState, prConnSettings->fgIsScanReqIssued);
 	if (!prConnSettings->fgIsScanReqIssued) {
 		prConnSettings->fgIsScanReqIssued = TRUE;
 		scanInitEssResult(prAdapter);
@@ -4726,7 +3711,7 @@ VOID aisFsmScanRequest(IN P_ADAPTER_T prAdapter, IN P_PARAM_SSID_T prSsid, IN PU
 				  prAisFsmInfo->arScanSSID[0].u4SsidLen, prSsid->aucSsid, prSsid->u4SsidLen);
 		}
 
-		if (u4IeLength > 0) {
+		if (u4IeLength > 0 && u4IeLength <= MAX_IE_LENGTH) {
 			prAisFsmInfo->u4ScanIELength = u4IeLength;
 			kalMemCopy(prAisFsmInfo->aucScanIEBuf, pucIe, u4IeLength);
 		} else {
@@ -4759,7 +3744,7 @@ VOID aisFsmScanRequest(IN P_ADAPTER_T prAdapter, IN P_PARAM_SSID_T prSsid, IN PU
 		DBGLOG(AIS, WARN, "Scan Request dropped. (state: %d)\n", prAisFsmInfo->eCurrentState);
 	}
 
-}				/* end of aisFsmScanRequest() */
+}	/* end of aisFsmScanRequest() */
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -4793,6 +3778,9 @@ aisFsmScanRequestAdv(IN P_ADAPTER_T prAdapter,
 	prAisFsmInfo = &(prAdapter->rWifiVar.rAisFsmInfo);
 	prConnSettings = &(prAdapter->rWifiVar.rConnSettings);
 
+	DBGLOG(AIS, TRACE, "eCurrentState=%d, fgIsScanReqIssued=%d\n",
+			prAisFsmInfo->eCurrentState, prConnSettings->fgIsScanReqIssued);
+
 	if (!prConnSettings->fgIsScanReqIssued) {
 		prConnSettings->fgIsScanReqIssued = TRUE;
 		scanInitEssResult(prAdapter);
@@ -4809,7 +3797,7 @@ aisFsmScanRequestAdv(IN P_ADAPTER_T prAdapter,
 			}
 		}
 
-		if (u4IeLength > 0) {
+		if (u4IeLength > 0 && u4IeLength <= MAX_IE_LENGTH) {
 			prAisFsmInfo->u4ScanIELength = u4IeLength;
 			kalMemCopy(prAisFsmInfo->aucScanIEBuf, pucIe, u4IeLength);
 		} else {
@@ -4842,7 +3830,7 @@ aisFsmScanRequestAdv(IN P_ADAPTER_T prAdapter,
 		DBGLOG(AIS, WARN, "Scan Request dropped. (state: %d)\n", prAisFsmInfo->eCurrentState);
 	}
 
-}				/* end of aisFsmScanRequestAdv() */
+} /* end of aisFsmScanRequestAdv() */
 
 /*----------------------------------------------------------------------------*/
 /*!
@@ -4860,6 +3848,7 @@ VOID aisFsmRunEventChGrant(IN P_ADAPTER_T prAdapter, IN P_MSG_HDR_T prMsgHdr)
 	P_MSG_CH_GRANT_T prMsgChGrant;
 	UINT_8 ucTokenID;
 	UINT_32 u4GrantInterval;
+	UINT_32 u4Entry = 0;
 
 	ASSERT(prAdapter);
 	ASSERT(prMsgHdr);
@@ -4887,7 +3876,10 @@ VOID aisFsmRunEventChGrant(IN P_ADAPTER_T prAdapter, IN P_MSG_HDR_T prMsgHdr)
 		prAisFsmInfo->fgIsInfraChannelFinished = FALSE;
 
 		/* 3.3 switch to join state */
-		aisFsmSteps(prAdapter, AIS_STATE_JOIN);
+		if (!prAdapter->rWifiVar.rConnSettings.fgUseOkc ||
+			(rsnSearchPmkidEntry(prAdapter, prAisFsmInfo->prTargetBssDesc->aucBSSID, &u4Entry) &&
+			prAdapter->rWifiVar.rAisSpecificBssInfo.arPmkidCache[u4Entry].fgPmkidExist))
+			aisFsmSteps(prAdapter, AIS_STATE_JOIN);
 
 		prAisFsmInfo->fgIsChannelGranted = TRUE;
 	} else if (prAisFsmInfo->eCurrentState == AIS_STATE_REQ_REMAIN_ON_CHANNEL &&
@@ -4916,6 +3908,73 @@ VOID aisFsmRunEventChGrant(IN P_ADAPTER_T prAdapter, IN P_MSG_HDR_T prMsgHdr)
 
 }				/* end of aisFsmRunEventChGrant() */
 
+VOID aisFsmRunEventChGrantFail(IN P_ADAPTER_T prAdapter, IN P_MSG_HDR_T prMsgHdr)
+{
+	P_BSS_INFO_T prAisBssInfo;
+	P_MSG_CH_GRANT_T prMsgChGrant;
+	P_AIS_FSM_INFO_T prAisFsmInfo;
+	P_CONNECTION_SETTINGS_T prConnSettings;
+
+	BOOLEAN fgFound = TRUE;
+	UINT_8 ucTokenID;
+
+	prMsgChGrant = (P_MSG_CH_GRANT_T) prMsgHdr;
+	ucTokenID = prMsgChGrant->ucTokenID;
+	prAisBssInfo = prAdapter->prAisBssInfo;
+	prAisFsmInfo = &(prAdapter->rWifiVar.rAisFsmInfo);
+	prConnSettings = &(prAdapter->rWifiVar.rConnSettings);
+
+	cnmMemFree(prAdapter, prMsgHdr);
+
+	if (prAisFsmInfo->eCurrentState == AIS_STATE_REQ_CHANNEL_JOIN &&
+		prAisFsmInfo->ucSeqNumOfChReq == ucTokenID) {
+		/* For first connect */
+		if (prAisFsmInfo->u4PostponeIndStartTime == 0 &&
+			prAisBssInfo->eConnectionState == PARAM_MEDIA_STATE_DISCONNECTED){
+			aisFsmSteps(prAdapter, AIS_STATE_JOIN_FAILURE);
+			return;
+		}
+		/* For beacon timeout */
+		if (prAisFsmInfo->u4PostponeIndStartTime != 0 &&
+			prAisBssInfo->eConnectionState == PARAM_MEDIA_STATE_CONNECTED){
+			/* 1. Deactivate previous AP's STA_RECORD_T in Driver if have. */
+			if (prAisBssInfo->prStaRecOfAP)
+				prAisBssInfo->prStaRecOfAP = (P_STA_RECORD_T) NULL;
+
+			/* 2. Remove all pending connection request */
+			while (fgFound)
+				fgFound = aisFsmIsRequestPending(prAdapter, AIS_REQUEST_RECONNECT, TRUE);
+
+			prAisFsmInfo->eCurrentState = AIS_STATE_IDLE;
+			prConnSettings->fgIsDisconnectedByNonRequest = TRUE;
+
+			prAisBssInfo->u2DeauthReason = 100 * REASON_CODE_BEACON_TIMEOUT
+					+ prAisBssInfo->u2DeauthReason;
+			#if CFG_SELECT_BSS_BASE_ON_MULTI_PARAM
+			prConnSettings->ucSSIDLen = 0;
+			#endif
+			/* 3. Indicate Disconnected Event to Host immediately. */
+			aisIndicationOfMediaStateToHost(prAdapter, PARAM_MEDIA_STATE_DISCONNECTED, FALSE);
+		} else if (prAisBssInfo->eConnectionState == PARAM_MEDIA_STATE_CONNECTED) {/* roaming case */
+			roamingFsmRunEventFail(prAdapter, ROAMING_FAIL_REASON_NOCANDIDATE);
+			aisFsmSteps(prAdapter, AIS_STATE_NORMAL_TR);
+		}
+	} else if (prAisFsmInfo->eCurrentState == AIS_STATE_REQ_REMAIN_ON_CHANNEL &&
+		   prAisFsmInfo->ucSeqNumOfChReq == ucTokenID) {
+		aisFsmIsRequestPending(prAdapter, AIS_REQUEST_REMAIN_ON_CHANNEL, TRUE);
+
+		if (prAisBssInfo->eConnectionState == PARAM_MEDIA_STATE_CONNECTED)
+			aisFsmSteps(prAdapter, AIS_STATE_NORMAL_TR);
+		else
+			aisFsmSteps(prAdapter, AIS_STATE_IDLE);
+
+		kalRemainOnChannelExpired(prAdapter->prGlueInfo,
+				prAisFsmInfo->rChReqInfo.u8Cookie,
+				prAisFsmInfo->rChReqInfo.eBand,
+				prAisFsmInfo->rChReqInfo.eSco, prAisFsmInfo->rChReqInfo.ucChannelNum);
+
+	}
+}
 /*----------------------------------------------------------------------------*/
 /*!
 * \brief    This function is to inform CNM that channel privilege
@@ -4992,8 +4051,8 @@ VOID aisBssBeaconTimeout(IN P_ADAPTER_T prAdapter)
 	/* 4 <2> invoke abort handler */
 	if (fgDoAbortIndication && (prAdapter->rWifiVar.rAisFsmInfo.u4PostponeIndStartTime == 0)) {
 		prConnSettings->fgIsDisconnectedByNonRequest = FALSE;
-		if (prConnSettings->eReConnectLevel < RECONNECT_LEVEL_INTER_SET) {
-			prConnSettings->eReConnectLevel = RECONNECT_LEVEL_INTER_DRIVER;
+		if (prConnSettings->eReConnectLevel < RECONNECT_LEVEL_USER_SET) {
+			prConnSettings->eReConnectLevel = RECONNECT_LEVEL_BEACON_TIMEOUT;
 			prConnSettings->fgIsConnReqIssued = TRUE;
 		}
 		aisFsmStateAbort(prAdapter, DISCONNECT_REASON_CODE_RADIO_LOST, TRUE);
@@ -5266,7 +4325,13 @@ BOOLEAN aisFsmIsRequestPending(IN P_ADAPTER_T prAdapter, IN ENUM_AIS_REQUEST_TYP
 			if (bRemove == TRUE) {
 				LINK_REMOVE_KNOWN_ENTRY(&(prAisFsmInfo->rPendingReqList),
 							&(prPendingReqHdr->rLinkEntry));
-
+				if (eReqType == AIS_REQUEST_SCAN) {
+					if (prPendingReqHdr->pu8ChannelInfo != NULL) {
+						DBGLOG(AIS, INFO, "scan req pu8ChannelInfo no NULL\n");
+						prAdapter->prGlueInfo->puScanChannel = prPendingReqHdr->pu8ChannelInfo;
+						prPendingReqHdr->pu8ChannelInfo = NULL;
+					}
+				}
 				cnmMemFree(prAdapter, prPendingReqHdr);
 			}
 
@@ -5334,6 +4399,7 @@ BOOLEAN aisFsmInsertRequest(IN P_ADAPTER_T prAdapter, IN ENUM_AIS_REQUEST_TYPE_T
 		ASSERT(0);	/* Can't generate new message */
 		return FALSE;
 	}
+	DBGLOG(AIS, INFO, "aisFsmInsertRequest\n");
 
 	prAisReq->eReqType = eReqType;
 	prAisReq->pu8ChannelInfo = NULL;
@@ -5346,6 +4412,9 @@ BOOLEAN aisFsmInsertRequest(IN P_ADAPTER_T prAdapter, IN ENUM_AIS_REQUEST_TYPE_T
 
 	/* attach request into pending request list */
 	LINK_INSERT_TAIL(&prAisFsmInfo->rPendingReqList, &prAisReq->rLinkEntry);
+
+	DBGLOG(AIS, TRACE, "eCurrentState=%d, eReqType=%d, u4NumElem=%d\n",
+		prAisFsmInfo->eCurrentState, eReqType, prAisFsmInfo->rPendingReqList.u4NumElem);
 
 	return TRUE;
 }
@@ -5550,6 +4619,22 @@ aisFsmRunEventMgmtFrameTxDone(IN P_ADAPTER_T prAdapter,
 
 }				/* aisFsmRunEventMgmtFrameTxDone */
 
+VOID aisFsmRunEventSetOkcPmk(IN P_ADAPTER_T prAdapter)
+{
+	P_AIS_FSM_INFO_T prAisFsmInfo = &prAdapter->rWifiVar.rAisFsmInfo;
+
+	if (prAisFsmInfo->eCurrentState == AIS_STATE_REQ_CHANNEL_JOIN &&
+		prAisFsmInfo->fgIsChannelGranted)
+		aisFsmSteps(prAdapter, AIS_STATE_JOIN);
+	cnmTimerStopTimer(prAdapter, &prAisFsmInfo->rWaitOkcPMKTimer);
+}
+
+static VOID aisFsmSetOkcTimeout(IN P_ADAPTER_T prAdapter, ULONG ulParam)
+{
+	DBGLOG(AIS, WARN, "Wait OKC PMKID timeout\n");
+	aisFsmSteps(prAdapter, AIS_STATE_JOIN);
+}
+
 WLAN_STATUS
 aisFuncTxMgmtFrame(IN P_ADAPTER_T prAdapter,
 		   IN P_AIS_MGMT_TX_REQ_INFO_T prMgmtTxReqInfo, IN P_MSDU_INFO_T prMgmtTxMsdu, IN UINT_64 u8Cookie)
@@ -5643,8 +4728,26 @@ VOID aisFuncValidateRxActionFrame(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRf
 
 }				/* aisFuncValidateRxActionFrame */
 
+VOID aisRemoveBlacklistBySource(P_ADAPTER_T prAdapter, enum _BLACK_LIST_SOURCE source)
+{
+	P_CONNECTION_SETTINGS_T prConnSettings = &prAdapter->rWifiVar.rConnSettings;
+	struct AIS_BLACKLIST_ITEM *prEntry = NULL;
+	struct AIS_BLACKLIST_ITEM *prNextEntry = NULL;
+	P_LINK_T prFreeList = &prConnSettings->rBlackList.rFreeLink;
+	P_LINK_T prBlackList = &prConnSettings->rBlackList.rUsingLink;
+
+	DBGLOG(AIS, INFO, "Refresh all the BSSes' fgIsInFWKBlacklist to FALSE\n");
+	LINK_FOR_EACH_ENTRY_SAFE(prEntry, prNextEntry, prBlackList, rLinkEntry, struct AIS_BLACKLIST_ITEM) {
+		prEntry->blackListSource &= ~source;
+		if (!prEntry->blackListSource) {
+			LINK_REMOVE_KNOWN_ENTRY(prBlackList, &prEntry->rLinkEntry);
+			LINK_INSERT_HEAD(prFreeList, &prEntry->rLinkEntry);
+		}
+	}
+}
+
 struct AIS_BLACKLIST_ITEM *
-aisAddBlacklist(P_ADAPTER_T prAdapter, P_BSS_DESC_T prBssDesc)
+aisAddBlacklist(P_ADAPTER_T prAdapter, P_BSS_DESC_T prBssDesc, enum _BLACK_LIST_SOURCE source)
 {
 	P_CONNECTION_SETTINGS_T prConnSettings = &prAdapter->rWifiVar.rConnSettings;
 	struct AIS_BLACKLIST_ITEM *prEntry = NULL;
@@ -5658,6 +4761,7 @@ aisAddBlacklist(P_ADAPTER_T prAdapter, P_BSS_DESC_T prBssDesc)
 	if (prBssDesc->prBlack) {
 		GET_CURRENT_SYSTIME(&prBssDesc->prBlack->rAddTime);
 		prBssDesc->prBlack->ucCount++;
+		prBssDesc->prBlack->blackListSource |= source;
 		DBGLOG(AIS, INFO, "update blacklist for %pM, count %d\n",
 			prBssDesc->aucBSSID, prBssDesc->prBlack->ucCount);
 		return prBssDesc->prBlack;
@@ -5669,6 +4773,7 @@ aisAddBlacklist(P_ADAPTER_T prAdapter, P_BSS_DESC_T prBssDesc)
 		GET_CURRENT_SYSTIME(&prEntry->rAddTime);
 		prBssDesc->prBlack = prEntry;
 		prEntry->ucCount++;
+		prEntry->blackListSource |= source;
 		DBGLOG(AIS, INFO, "update blacklist for %pM, count %d\n",
 			prBssDesc->aucBSSID, prEntry->ucCount);
 		return prEntry;
@@ -5683,6 +4788,7 @@ aisAddBlacklist(P_ADAPTER_T prAdapter, P_BSS_DESC_T prBssDesc)
 	}
 	kalMemZero(prEntry, sizeof(*prEntry));
 	prEntry->ucCount = 1;
+	prEntry->blackListSource |= source;
 	COPY_MAC_ADDR(prEntry->aucBSSID, prBssDesc->aucBSSID);
 	COPY_SSID(prEntry->aucSSID, prEntry->ucSSIDLen, prBssDesc->aucSSID, prBssDesc->ucSSIDLen);
 	GET_CURRENT_SYSTIME(&prEntry->rAddTime);
@@ -5693,7 +4799,44 @@ aisAddBlacklist(P_ADAPTER_T prAdapter, P_BSS_DESC_T prBssDesc)
 	return prEntry;
 }
 
-VOID aisRemoveBlackList(P_ADAPTER_T prAdapter, P_BSS_DESC_T prBssDesc)
+struct AIS_BLACKLIST_ITEM *
+aisAddBlacklistByBssid(P_ADAPTER_T prAdapter, UINT_8 aucBSSID[], enum _BLACK_LIST_SOURCE source)
+{
+	P_CONNECTION_SETTINGS_T prConnSettings = &prAdapter->rWifiVar.rConnSettings;
+	struct AIS_BLACKLIST_ITEM *prEntry = NULL;
+	P_LINK_T prFreeList = &prConnSettings->rBlackList.rFreeLink;
+	P_LINK_T prBlackList = &prConnSettings->rBlackList.rUsingLink;
+
+	prEntry = aisQueryBlackListByBssid(prAdapter, aucBSSID);
+
+	if (prEntry) {
+		GET_CURRENT_SYSTIME(&prEntry->rAddTime);
+		prEntry->ucCount++;
+		prEntry->blackListSource |= source;
+		DBGLOG(AIS, INFO, "update blacklist for %pM, count %d\n",
+			aucBSSID, prEntry->ucCount);
+		return prEntry;
+	}
+
+	LINK_REMOVE_HEAD(prFreeList, prEntry, struct AIS_BLACKLIST_ITEM *);
+	if (!prEntry)
+		prEntry = kalMemAlloc(sizeof(struct AIS_BLACKLIST_ITEM), VIR_MEM_TYPE);
+	if (!prEntry) {
+		DBGLOG(AIS, WARN, "No memory to allocate\n");
+		return NULL;
+	}
+	kalMemZero(prEntry, sizeof(*prEntry));
+	prEntry->ucCount = 1;
+	prEntry->blackListSource |= source;
+	COPY_MAC_ADDR(prEntry->aucBSSID, aucBSSID);
+	COPY_SSID(prEntry->aucSSID, prEntry->ucSSIDLen, prConnSettings->aucSSID, prConnSettings->ucSSIDLen);
+	GET_CURRENT_SYSTIME(&prEntry->rAddTime);
+	LINK_INSERT_HEAD(prBlackList, &prEntry->rLinkEntry);
+
+	DBGLOG(AIS, INFO, "Add %pM to black List\n", aucBSSID);
+	return prEntry;
+}
+VOID aisRemoveBlackList(P_ADAPTER_T prAdapter, P_BSS_DESC_T prBssDesc, enum _BLACK_LIST_SOURCE source)
 {
 	P_CONNECTION_SETTINGS_T prConnSettings = &prAdapter->rWifiVar.rConnSettings;
 	struct AIS_BLACKLIST_ITEM *prEntry = NULL;
@@ -5703,10 +4846,14 @@ VOID aisRemoveBlackList(P_ADAPTER_T prAdapter, P_BSS_DESC_T prBssDesc)
 	prEntry = aisQueryBlackList(prAdapter, prBssDesc);
 	if (!prEntry)
 		return;
-	LINK_REMOVE_KNOWN_ENTRY(prBlackList, &prEntry->rLinkEntry);
-	LINK_INSERT_HEAD(prFreeList, &prEntry->rLinkEntry);
-	prBssDesc->prBlack = NULL;
-	DBGLOG(AIS, INFO, "Remove %pM from blacklist\n", prBssDesc->aucBSSID);
+	prEntry->blackListSource &= ~source;
+
+	if (!prEntry->blackListSource) {
+		LINK_REMOVE_KNOWN_ENTRY(prBlackList, &prEntry->rLinkEntry);
+		LINK_INSERT_HEAD(prFreeList, &prEntry->rLinkEntry);
+		prBssDesc->prBlack = NULL;
+		DBGLOG(AIS, INFO, "Remove %pM from blacklist\n", prBssDesc->aucBSSID);
+	}
 }
 
 struct AIS_BLACKLIST_ITEM *
@@ -5733,6 +4880,23 @@ aisQueryBlackList(P_ADAPTER_T prAdapter, P_BSS_DESC_T prBssDesc)
 	return NULL;
 }
 
+struct AIS_BLACKLIST_ITEM *
+aisQueryBlackListByBssid(P_ADAPTER_T prAdapter, UINT_8 aucBSSID[])
+{
+	P_CONNECTION_SETTINGS_T prConnSettings = &prAdapter->rWifiVar.rConnSettings;
+	struct AIS_BLACKLIST_ITEM *prEntry = NULL;
+	P_LINK_T prBlackList = &prConnSettings->rBlackList.rUsingLink;
+
+	LINK_FOR_EACH_ENTRY(prEntry, prBlackList, rLinkEntry, struct AIS_BLACKLIST_ITEM) {
+		if (EQUAL_MAC_ADDR(aucBSSID, prEntry->aucBSSID) &&
+			EQUAL_SSID(prConnSettings->aucSSID, prConnSettings->ucSSIDLen,
+			prEntry->aucSSID, prEntry->ucSSIDLen))
+			return prEntry;
+	}
+	DBGLOG(AIS, TRACE, "%pM is not in blacklist\n", aucBSSID);
+	return NULL;
+}
+
 VOID aisRemoveTimeoutBlacklist(P_ADAPTER_T prAdapter)
 {
 	P_CONNECTION_SETTINGS_T prConnSettings = &prAdapter->rWifiVar.rConnSettings;
@@ -5745,6 +4909,8 @@ VOID aisRemoveTimeoutBlacklist(P_ADAPTER_T prAdapter)
 	GET_CURRENT_SYSTIME(&rCurrent);
 
 	LINK_FOR_EACH_ENTRY_SAFE(prEntry, prNextEntry, prBlackList, rLinkEntry, struct AIS_BLACKLIST_ITEM) {
+		if (prEntry->blackListSource & AIS_BLACK_LIST_FROM_FWK)
+			continue;
 		if (!CHECK_FOR_TIMEOUT(rCurrent, prEntry->rAddTime, SEC_TO_MSEC(AIS_BLACKLIST_TIMEOUT)))
 			continue;
 		LINK_REMOVE_KNOWN_ENTRY(prBlackList, &prEntry->rLinkEntry);

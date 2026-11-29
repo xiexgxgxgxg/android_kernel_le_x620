@@ -17,8 +17,14 @@
 #include <linux/mutex.h>
 #include <linux/list.h>
 #include "disp_session.h"
-#include "../drivers/misc/mediatek/video/mt6797/videox/disp_drv_platform.h"
+#include "disp_drv_platform.h"
+
+#if defined(COMMON_DISP_LOG)
+#include "disp_recorder.h"
+#include "mtkfb_debug.h"
+#else
 #include "display_recorder.h"
+#endif
 
 #ifdef __cplusplus
 extern "C" {

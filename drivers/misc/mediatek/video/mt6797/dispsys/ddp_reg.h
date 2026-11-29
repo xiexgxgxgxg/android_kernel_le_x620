@@ -1200,7 +1200,7 @@ static inline unsigned long disp_addr_convert(unsigned long va)
 			return ddp_reg_pa_base[i] + (va & 0xfffl);
 	}
 	pr_err("DDP/can not find reg addr for va=0x%lx!\n", va);
-	BUG();
+	WARN(1, "DDP/can not find reg addr for va=0x%lx!\n", va);
 	return 0;
 }
 
@@ -1290,7 +1290,6 @@ static inline unsigned long disp_addr_convert(unsigned long va)
 #define DISP_AAL_OUT_CNT                        (DISPSYS_AAL_BASE + 0x028)
 #define DISP_AAL_CHKSUM                         (DISPSYS_AAL_BASE + 0x02c)
 #define DISP_AAL_SIZE                           (DISPSYS_AAL_BASE + 0x030)
-#define DISP_AAL_PAT_CTRL                       (DISPSYS_AAL_BASE + 0x0BC)
 #define DISP_AAL_DUMMY_REG                      (DISPSYS_AAL_BASE + 0x0c0)
 #define DISP_AAL_MAX_HIST_CONFIG_00             (DISPSYS_AAL_BASE + 0x204)
 #define DISP_AAL_CABC_00                        (DISPSYS_AAL_BASE + 0x20c)
@@ -2129,11 +2128,30 @@ static inline unsigned long disp_addr_convert(unsigned long va)
 #define DISP_REG_OVL_ROI_BGCLR						(0x028UL)
 #define DISP_REG_OVL_SRC_CON						(0x02CUL)
 #define DISP_REG_OVL_L0_CON						(0x030UL)
+	#define L_CON_FLD_APHA			REG_FLD(8, 0)
+	#define L_CON_FLD_AEN			REG_FLD(1, 8)
+	#define L_CON_FLD_VIRTICAL_FLIP		REG_FLD(1, 9)
+	#define L_CON_FLD_HORI_FLIP		REG_FLD(1, 10)
+	#define L_CON_FLD_CFMT			REG_FLD(4, 12)
+	#define L_CON_FLD_MTX			REG_FLD(4, 16)
+	#define L_CON_FLD_CLRFMT_MAN		REG_FLD(1, 23)
+	#define L_CON_FLD_BTSW			REG_FLD(1, 24)
+	#define L_CON_FLD_RGB_SWAP		REG_FLD(1, 25)
+	#define L_CON_FLD_LARC			REG_FLD(2, 28)	/* layer source 0:mem, 1:constant color */
+	#define L_CON_FLD_SKEN			REG_FLD(1, 30)
+
 #define DISP_REG_OVL_L0_SRCKEY						(0x034UL)
 #define DISP_REG_OVL_L0_SRC_SIZE					(0x038UL)
 #define DISP_REG_OVL_L0_OFFSET						(0x03CUL)
 #define DISP_REG_OVL_L0_ADDR						(0xf40UL)
 #define DISP_REG_OVL_L0_PITCH						(0x044UL)
+	#define L_PITCH_FLD_LSP			REG_FLD(16, 0)
+	#define L_PITCH_FLD_SUR_ALFA		REG_FLD(16, 16)
+	#define L_PITCH_FLD_SRGB_SEL		REG_FLD(2, 18)
+	#define L_PITCH_FLD_DRGB_SEL		REG_FLD(2, 22)
+	#define L_PITCH_FLD_CONST_BLD		REG_FLD(1, 28)
+	#define L_PITCH_FLD_SURFL_EN		REG_FLD(1, 31)
+
 #define DISP_REG_OVL_L0_TILE						(0x048UL)
 #define DISP_REG_OVL_L0_CLIP						(0x04CUL)
 #define DISP_REG_OVL_L1_CON						(0x050UL)
@@ -2357,22 +2375,6 @@ static inline unsigned long disp_addr_convert(unsigned long va)
 #define SRC_CON_FLD_L2_EN			REG_FLD(1, 2)
 #define SRC_CON_FLD_L1_EN			REG_FLD(1, 1)
 #define SRC_CON_FLD_L0_EN			REG_FLD(1, 0)
-
-#define L_CON_FLD_SKEN				REG_FLD(1, 30)
-#define L_CON_FLD_LARC				REG_FLD(2, 28)	/* layer source 0:mem, 1:constant color */
-#define L_CON_FLD_RGB_SWAP			REG_FLD(1, 25)
-#define L_CON_FLD_BTSW				REG_FLD(1, 24)
-#define L_CON_FLD_CLRFMT_MAN			REG_FLD(1, 23)
-#define L_CON_FLD_MTX				REG_FLD(4, 16)
-#define L_CON_FLD_CFMT				REG_FLD(4, 12)
-#define L_CON_FLD_HORI_FLIP			REG_FLD(1, 10)
-#define L_CON_FLD_VIRTICAL_FLIP			REG_FLD(1, 9)
-#define L_CON_FLD_AEN				REG_FLD(1, 8)
-#define L_CON_FLD_APHA				REG_FLD(8, 0)
-
-#define L_PITCH_FLD_LSP				REG_FLD(16, 0)
-#define L_PITCH_FLD_SUR_ALFA			REG_FLD(16, 16)
-#define L_PITCH_FLD_CONST_BLD			REG_FLD(1, 28)
 
 #define ADDCON_DBG_FLD_ROI_X			REG_FLD(13, 0)
 #define ADDCON_DBG_FLD_L0_WIN_HIT		REG_FLD(1, 14)

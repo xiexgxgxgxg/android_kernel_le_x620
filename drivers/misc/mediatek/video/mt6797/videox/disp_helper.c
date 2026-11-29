@@ -18,7 +18,6 @@
 #include <linux/wait.h>
 #include <linux/kthread.h>
 #include <linux/mutex.h>
-#include <linux/rtpm_prio.h>
 #include <linux/types.h>
 #include <linux/of.h>
 #include <linux/of_irq.h>
@@ -130,7 +129,9 @@ const char *disp_helper_option_string[DISP_OPT_NUM] = {
 	"DISP_OPT_RDMA_UNDERFLOW_AEE",
 	"DISP_OPT_HRT",
 	"DISP_OPT_PARTIAL_UPDATE",
+	"DISP_OPT_CV_BYSUSPEND",
 	"DISP_OPT_DELAYED_TRIGGER",
+	"DISP_OPT_ROUND_CORNER",
 };
 
 const char *disp_helper_option_spy(DISP_HELPER_OPT option)
@@ -195,7 +196,8 @@ int disp_helper_get_option(DISP_HELPER_OPT option)
 
 	if (option >= DISP_OPT_NUM) {
 		DISPERR("%s: option invalid %d\n", __func__, option);
-		BUG();
+		WARN(1, "%s: option invalid %d\n", __func__, option);
+		return -EINVAL;
 	}
 
 	switch (option) {
@@ -341,7 +343,7 @@ void disp_helper_option_init(void)
 	disp_helper_set_option(DISP_OPT_DYNAMIC_SWITCH_MMSYSCLK,	1);
 	disp_helper_set_option(DISP_OPT_DYNAMIC_RDMA_GOLDEN_SETTING,	1);
 
-	disp_helper_set_option(DISP_OPT_MET_LOG,			0);
+	disp_helper_set_option(DISP_OPT_MET_LOG,			1);
 	/* ===================End: lowpower option setting==================== */
 
 	disp_helper_set_option(DISP_OPT_PRESENT_FENCE, 1);
@@ -363,10 +365,12 @@ void disp_helper_option_init(void)
 	disp_helper_set_option(DISP_OPT_DYNAMIC_DEBUG, 0);
 	disp_helper_set_option(DISP_OPT_HRT, 1);
 	/* display partial update */
-#ifdef CONFIG_MTK_CONSUMER_PARTIAL_UPDATE_SUPPORT
 	disp_helper_set_option(DISP_OPT_PARTIAL_UPDATE, 1);
-#endif
+	disp_helper_set_option(DISP_OPT_CV_BYSUSPEND, 0);
 	disp_helper_set_option(DISP_OPT_DELAYED_TRIGGER, 1);
+#ifdef CONFIG_MTK_ROUND_CORNER_SUPPORT
+	disp_helper_set_option(DISP_OPT_ROUND_CORNER, 1);
+#endif
 }
 
 int disp_helper_get_option_list(char *stringbuf, int buf_len)

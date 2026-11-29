@@ -1,4 +1,18 @@
 /*
+* Copyright (C) 2016 MediaTek Inc.
+*
+* This program is free software: you can redistribute it and/or modify it under the terms of the
+* GNU General Public License version 2 as published by the Free Software Foundation.
+*
+* This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+* without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+* See the GNU General Public License for more details.
+*
+* You should have received a copy of the GNU General Public License along with this program.
+* If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/*
 ** Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/include/nic_cmd_event.h#1
 */
 
@@ -138,10 +152,14 @@ typedef enum _ENUM_CMD_ID_T {
 	CMD_ID_SET_GSCAN_ADD_SWC_BSSID,	/* 0x64 (Set) */
 	CMD_ID_SET_GSCAN_MAC_ADDR,	/* 0x65 (Set) */
 	CMD_ID_GET_GSCAN_RESULT,	/* 0x66 (Get) */
-
+#if CFG_SUPPORT_FCC_DYNAMIC_TX_PWR_ADJUST
+	CMD_ID_SET_FCC_TX_PWR_CERT = 0x6F,	/* 0x6F (Set) */
+#endif
+#if FW_CFG_SUPPORT
 	CMD_ID_GET_SET_CUSTOMER_CFG = 0x70, /* 0x70(Set) */
-	CMD_ID_SET_ALWAYS_SCAN_PARAM = 0x73,/*0x73(set)*/
+#endif
 
+	CMD_ID_TDLS_PS = 0x75,		/* 0x75 (Set) */
 	CMD_ID_GET_NIC_CAPABILITY = 0x80,	/* 0x80 (Query) */
 	CMD_ID_GET_LINK_QUALITY,	/* 0x81 (Query) */
 	CMD_ID_GET_STATISTICS,	/* 0x82 (Query) */
@@ -153,7 +171,9 @@ typedef enum _ENUM_CMD_ID_T {
 	CMD_ID_GET_BUG_REPORT = 0x89,	/* 0x89 (Query) */
 	CMD_ID_GET_FW_INFO = 0x90, /* 0x90 (Query) */
 
-	CMD_ID_ACCESS_REG = 0xc0,	/* 0xc0 (Set / Query) */
+	CMD_ID_WFC_KEEP_ALIVE = 0xA0,	/* 0xa0(Set) */
+	CMD_ID_RSSI_MONITOR = 0xA1,	/* 0xa1(Set) */
+	CMD_ID_ACCESS_REG = 0xC0,	/* 0xc0 (Set / Query) */
 	CMD_ID_MAC_MCAST_ADDR,	/* 0xc1 (Set / Query) */
 	CMD_ID_802_11_PMKID,	/* 0xc2 (Set / Query) */
 	CMD_ID_ACCESS_EEPROM,	/* 0xc3 (Set / Query) */
@@ -241,6 +261,7 @@ typedef enum _ENUM_EVENT_ID_T {
 	EVENT_ID_RSP_CHNL_UTILIZATION = 0x59, /* 0x59 (Query - CMD_ID_REQ_CHNL_UTILIZATION) */
 
 	EVENT_ID_TDLS = 0x80,	/* TDLS event_id */
+	EVENT_ID_RSSI_MONITOR = 0xA1,
 
 	EVENT_ID_UPDATE_FW_INFO = 0x90, /* 0x90 (Unsolicited) */
 
@@ -849,6 +870,20 @@ typedef struct _CMD_PATTERN_FUNC_CONFIG {
 	BOOLEAN fgMcA1MatchDrop;
 } CMD_PATTERN_FUNC_CONFIG, *P_CMD_PATTERN_FUNC_CONFIG;
 
+#if CFG_SUPPORT_FCC_DYNAMIC_TX_PWR_ADJUST
+/* TX Power Adjust For FCC/CE Certification */
+typedef struct _CMD_FCC_TX_PWR_ADJUST_T {
+	UINT_8 fgFccTxPwrAdjust;
+	UINT_8 Offset_CCK;      /* Offset for CH 11~14 */
+	UINT_8 Offset_HT20;     /* Offset for CH 11~14 */
+	UINT_8 Offset_HT40;     /* Offset for CH 11~14 */
+	UINT_8 Channel_CCK[2];  /* [0] for start channel, [1] for ending channel */
+	UINT_8 Channel_HT20[2]; /* [0] for start channel, [1] for ending channel */
+	UINT_8 Channel_HT40[2]; /* [0] for start channel, [1] for ending channel */
+	UINT_8 cReserved[2];
+} CMD_FCC_TX_PWR_ADJUST, *P_CMD_FCC_TX_PWR_ADJUST;
+#endif
+
 typedef struct _EVENT_TX_DONE_T {
 	UINT_8 ucPacketSeq;
 	UINT_8 ucStatus;
@@ -1041,7 +1076,7 @@ typedef struct _CMD_SET_WMM_PS_TEST_STRUCT_T {
 
 typedef struct _GSCN_CHANNEL_INFO_T {
 	UINT_8 ucBand;
-	UINT_8 ucChannel;	/* frequency */
+	UINT_8 ucChannelNumber;	/* Channel Number */
 	UINT_8 ucPassive;	/* 0 => active, 1 => passive scan; ignored for DFS */
 	UINT_8 aucReserved[1];
 
@@ -1049,23 +1084,32 @@ typedef struct _GSCN_CHANNEL_INFO_T {
 	/* Add channel class */
 } GSCN_CHANNEL_INFO_T, *P_GSCN_CHANNEL_INFO_T;
 
-typedef struct _GSCAN_CHANNEL_BUCKET_T {
-
+typedef struct _GSCAN_BUCKET_T {
 	UINT_16 u2BucketIndex;	/* bucket index, 0 based */
-	UINT_8 ucBucketFreqMultiple;	/* desired period, in millisecond; if this is too low, the firmware
-	should choose to generate results as fast as it can instead of failing the command */
-	/* report_events semantics -
-	 *  0 => report only when scan history is % full
-	 *  1 => same as 0 + report a scan completion event after scanning this bucket
-	 *  2 => same as 1 + forward scan results (beacons/probe responses + IEs) in real time to HAL
-	 *  3 => same as 2 + forward scan results (beacons/probe responses + IEs) in real time to
-	 supplicant as well (optional) . */
+	UINT_8 ucBucketFreqMultiple;	/* desired period, in millisecond;
+					 * if this is too low, the firmware should choose to generate
+					 * results as fast as it can instead of failing the command */
+	 /* report_events semantics -
+	  *  This is a bit field; which defines following bits -
+	  *  REPORT_EVENTS_EACH_SCAN	=> report a scan completion event after scan. If this is not set
+	  *				    then scan completion events should be reported if
+	  *				    report_threshold_percent or report_threshold_num_scans is
+	  *				    reached.
+	  *  REPORT_EVENTS_FULL_RESULTS => forward scan results (beacons/probe responses + IEs)
+	  *				    in real time to HAL, in addition to completion events
+	  *				    Note: To keep backward compatibility, fire completion
+	  *				    events regardless of REPORT_EVENTS_EACH_SCAN.
+	  *  REPORT_EVENTS_NO_BATCH	=> controls if scans for this bucket should be placed in the
+	  *				    history buffer
+	  */
 	UINT_8 ucReportFlag;
+	UINT_8 ucMaxBucketFreqMultiple; /* max_period / base_period */
+	UINT_8 ucStepCount;
 	UINT_8 ucNumChannels;
-	UINT_8 aucReserved[3];
+	UINT_8 aucReserved[1];
 	WIFI_BAND eBand;	/* when UNSPECIFIED, use channel list */
 	GSCN_CHANNEL_INFO_T arChannelList[GSCAN_MAX_CHANNELS];	/* channels to scan; these may include DFS channels */
-} GSCAN_CHANNEL_BUCKET_T, *P_GSCAN_CHANNEL_BUCKET_T;
+} GSCAN_BUCKET_T, *P_GSCAN_BUCKET_T;
 
 typedef struct _CMD_GSCN_REQ_T {
 	UINT_8 ucFlags;
@@ -1074,15 +1118,15 @@ typedef struct _CMD_GSCN_REQ_T {
 	UINT_32 u4BufferThreshold;
 	UINT_32 u4BasePeriod;	/* base timer period in ms */
 	UINT_32 u4NumBuckets;
-	UINT_32 u4MaxApPerScan;	/* number of APs to store in each scan in the
-							history buffer (keep the highest RSSI APs */
-	GSCAN_CHANNEL_BUCKET_T arChannelBucket[GSCAN_MAX_BUCKETS];
+	UINT_32 u4MaxApPerScan;	/* number of APs to store in each scan in the */
+	/* BSSID/RSSI history buffer (keep the highest RSSI APs) */
+	GSCAN_BUCKET_T arBucket[GSCAN_MAX_BUCKETS];
 } CMD_GSCN_REQ_T, *P_CMD_GSCN_REQ_T;
 
 typedef struct _CMD_GSCN_SCN_COFIG_T {
-	UINT_8 ucNumApPerScn;	/* GSCAN_ATTRIBUTE_NUM_AP_PER_SCAN */
-	UINT_32 u4NumScnToCache;	/* GSCAN_ATTRIBUTE_NUM_SCANS_TO_CACHE */
+	UINT_8 ucNumApPerScn;		/* GSCAN_ATTRIBUTE_NUM_AP_PER_SCAN */
 	UINT_32 u4BufferThreshold;	/* GSCAN_ATTRIBUTE_REPORT_THRESHOLD */
+	UINT_32 u4NumScnToCache;	/* GSCAN_ATTRIBUTE_NUM_SCANS_TO_CACHE */
 } CMD_GSCN_SCN_COFIG_T, *P_CMD_GSCN_SCN_COFIG_T;
 
 typedef struct _CMD_GET_GSCAN_RESULT {
@@ -1556,14 +1600,6 @@ typedef struct _WIFI_WMM_AC_STAT_GET_FROM_FW_T {
 
 /* CFG_SUPPORT_WFD */
 typedef struct _EVENT_STA_STATISTICS_T {
-	/* Event header */
-	/* UINT_16     u2Length; */
-	/* UINT_16     u2Reserved1; *//* Must be filled with 0x0001 (EVENT Packet) */
-	/* UINT_8            ucEID; */
-	/* UINT_8      ucSeqNum; */
-	/* UINT_8            aucReserved2[2]; */
-
-	/* Event Body */
 	UINT_8 ucVersion;
 	UINT_8 aucReserved1[3];
 	UINT_32 u4Flags;	/* Bit0: valid */
@@ -1668,9 +1704,10 @@ typedef struct _EVENT_GSCAN_RESULT_T {
 } EVENT_GSCAN_RESULT_T, *P_EVENT_GSCAN_RESULT_T;
 
 typedef struct _EVENT_GSCAN_FULL_RESULT_T {
-	UINT_8 ucVersion;
-	UINT_8 aucReserved[3];
 	WIFI_GSCAN_RESULT_T rResult;
+	UINT_32 u4BucketMask;		/* scan chbucket bitmask */
+	UINT_32 u4IeLength;		/* byte length of Information Elements */
+	UINT_8  ucIeData[1];		/* IE data to follow */
 } EVENT_GSCAN_FULL_RESULT_T, *P_EVENT_GSCAN_FULL_RESULT_T;
 
 typedef struct GSCAN_SWC_NET {
@@ -1753,6 +1790,12 @@ struct EVENT_RSP_CHNL_UTILIZATION {
 	UINT_8 aucChannelBusyTime[48];
 	UINT_8 aucReserved2[16];
 };
+
+struct CMD_TDLS_PS_T {
+	UINT_8	ucIsEnablePs; /* 0: disable tdls power save; 1: enable tdls power save */
+	UINT_8	aucReserved[3];
+};
+
 /*******************************************************************************
 *                            P U B L I C   D A T A
 ********************************************************************************
@@ -1834,8 +1877,6 @@ VOID nicCmdEventQueryXmitMaxCollisions(IN P_ADAPTER_T prAdapter, IN P_CMD_INFO_T
 /* for timeout check */
 VOID nicOidCmdTimeoutCommon(IN P_ADAPTER_T prAdapter, IN P_CMD_INFO_T prCmdInfo);
 
-VOID nicCmdTimeoutCommon(IN P_ADAPTER_T prAdapter, IN P_CMD_INFO_T prCmdInfo);
-
 VOID nicOidCmdEnterRFTestTimeout(IN P_ADAPTER_T prAdapter, IN P_CMD_INFO_T prCmdInfo);
 
 #if CFG_SUPPORT_BUILD_DATE_CODE
@@ -1852,7 +1893,16 @@ VOID nicCmdEventQueryLteSafeChn(IN P_ADAPTER_T prAdapter, IN P_CMD_INFO_T prCmdI
 VOID nicCmdEventBatchScanResult(IN P_ADAPTER_T prAdapter, IN P_CMD_INFO_T prCmdInfo, IN PUINT_8 pucEventBuf);
 #endif
 
+#ifdef FW_CFG_SUPPORT
+VOID nicCmdEventQueryCfgRead(IN P_ADAPTER_T prAdapter, IN P_CMD_INFO_T prCmdInfo, IN PUINT_8 pucEventBuf);
+#endif
+
 VOID nicEventUpdateFwInfo(IN P_ADAPTER_T prAdapter, IN P_WIFI_EVENT_T prEvent);
+
+#if CFG_SUPPORT_REPLAY_DETECTION
+VOID nicCmdEventSetAddKey(IN P_ADAPTER_T prAdapter, IN P_CMD_INFO_T prCmdInfo, IN PUINT_8 pucEventBuf);
+VOID nicOidCmdTimeoutSetAddKey(IN P_ADAPTER_T prAdapter, IN P_CMD_INFO_T prCmdInfo);
+#endif
 
 /*******************************************************************************
 *                              F U N C T I O N S

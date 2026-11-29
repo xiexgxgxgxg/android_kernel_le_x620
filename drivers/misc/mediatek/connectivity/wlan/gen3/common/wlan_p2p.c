@@ -1,240 +1,24 @@
 /*
+* Copyright (C) 2016 MediaTek Inc.
+*
+* This program is free software: you can redistribute it and/or modify it under the terms of the
+* GNU General Public License version 2 as published by the Free Software Foundation.
+*
+* This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+* without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+* See the GNU General Public License for more details.
+*
+* You should have received a copy of the GNU General Public License along with this program.
+* If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/*
 ** Id: //Department/DaVinci/TRUNK/WiFi_P2P_Driver/common/wlan_p2p.c#8
 */
 
 /*! \file wlan_bow.c
     \brief This file contains the Wi-Fi Direct commands processing routines for
 	   MediaTek Inc. 802.11 Wireless LAN Adapters.
-*/
-
-/*
-** Log: wlan_p2p.c
-**
-** 04 21 2015 eason.tsai
-** [ALPS02012000] [MT6795][L-MR1][NFC][Beam Plus][Blocking]The picture will not transfer
-**
-** 03 07 2014 eason.tsai
-** [ALPS01070904] [Need Patch] [Volunteer Patch][MT6630][Driver]MT6630 Wi-Fi Patch
-** fix ap mode crash by hotspot only set_beacon without chenge_interface
-**
-** 10 08 2013 yuche.tsai
-** [ALPS01065606] [Volunteer Patch][MT6630][Wi-Fi Direct][Driver] MT6630 Wi-Fi Direct Driver Patch
-** Update Wi-Fi Direct Source.
-**
-** 07 23 2013 wh.su
-** [BORA00002446] [MT6630] [Wi-Fi] [Driver] Update the security function code
-** Modify some security code for 11w and p2p
-**
-** 03 12 2013 wh.su
-** [BORA00002446] [MT6630] [Wi-Fi] [Driver] Update the security function code
-** .
-**
-** 03 07 2013 yuche.tsai
-** [BORA00002398] [MT6630][Volunteer Patch] P2P Driver Re-Design for Multiple BSS support
-** Add wlan_p2p.c, but still need to FIX many place.
-**
-** 11 21 2012 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** [Driver] Fix linux drvier build error.
-**
-** 09 17 2012 cm.chang
-** [BORA00002149] [MT6630 Wi-Fi] Initial software development
-** Duplicate source from MT6620 v2.3 driver branch
-** (Davinci label: MT6620_WIFI_Driver_V2_3_120913_1942_As_MT6630_Base)
- *
- * 07 17 2012 yuche.tsai
- * NULL
- * Compile no error before trial run.
- *
- * 11 24 2011 yuche.tsai
- * NULL
- * Fix P2P IOCTL of multicast address bug, add low power driver stop control.
- *
- * 11 22 2011 yuche.tsai
- * NULL
- * Update RSSI link quality of P2P Network query method. (Bug fix)
- *
- * 11 19 2011 yuche.tsai
- * NULL
- * Add RSSI support for P2P network.
- *
- * 11 08 2011 yuche.tsai
- * [WCXRP00001094] [Volunteer Patch][Driver] Driver version & supplicant version query & set support
- * for service discovery version check.
- * Add support for driver version query & p2p supplicant verseion set.
- * For new service discovery mechanism sync.
- *
- * 10 18 2011 yuche.tsai
- * [WCXRP00001045] [WiFi Direct][Driver] Check 2.1 branch.
- * Support Channel Query.
- *
- * 10 18 2011 yuche.tsai
- * [WCXRP00001045] [WiFi Direct][Driver] Check 2.1 branch.
- * New 2.1 branch
-
- *
- * 08 23 2011 yuche.tsai
- * NULL
- * Fix Multicast Issue of P2P.
- *
- * 04 27 2011 george.huang
- * [WCXRP00000684] [MT6620 Wi-Fi][Driver] Support P2P setting ARP filter
- * Support P2P ARP filter setting on early suspend/ late resume
- *
- * 04 08 2011 george.huang
- * [WCXRP00000621] [MT6620 Wi-Fi][Driver] Support P2P supplicant to set power mode
- * separate settings of P2P and AIS
- *
- * 03 22 2011 george.huang
- * [WCXRP00000504] [MT6620 Wi-Fi][FW] Support Sigma CAPI for power saving related command
- * link with supplicant commands
- *
- * 03 17 2011 wh.su
- * [WCXRP00000571] [MT6620 Wi-Fi] [Driver] Not check the p2p role during set key
- * Skip the p2p role for adding broadcast key issue.
- *
- * 03 16 2011 wh.su
- * [WCXRP00000530] [MT6620 Wi-Fi] [Driver] skip doing p2pRunEventAAAComplete after send assoc response Tx Done
- * fixed compiling error while enable dbg.
- *
- * 03 08 2011 yuche.tsai
- * [WCXRP00000480] [Volunteer Patch][MT6620][Driver] WCS IE format
- * issue[WCXRP00000509] [Volunteer Patch][MT6620][Driver] Kernal panic when remove p2p module.
- * .
- *
- * 03 07 2011 terry.wu
- * [WCXRP00000521] [MT6620 Wi-Fi][Driver] Remove non-standard debug message
- * Toggle non-standard debug messages to comments.
- *
- * 03 07 2011 wh.su
- * [WCXRP00000506] [MT6620 Wi-Fi][Driver][FW] Add Security check related code
- * rename the define to anti_pviracy.
- *
- * 03 05 2011 wh.su
- * [WCXRP00000506] [MT6620 Wi-Fi][Driver][FW] Add Security check related code
- * add the code to get the check rsponse and indicate to app.
- *
- * 03 02 2011 wh.su
- * [WCXRP00000506] [MT6620 Wi-Fi][Driver][FW] Add Security check related code
- * Add Security check related code.
- *
- * 03 02 2011 yuche.tsai
- * [WCXRP00000245] 1. Invitation Request/Response.
-2. Provision Discovery Request/Response
-
- * Fix SD Request Query Length issue.
- *
- * 03 02 2011 yuche.tsai
- * [WCXRP00000245] 1. Invitation Request/Response.
-2. Provision Discovery Request/Response
-
- * Service Discovery Request.
- *
- * 03 01 2011 yuche.tsai
- * [WCXRP00000245] 1. Invitation Request/Response.
-2. Provision Discovery Request/Response
-
- * Update Service Discovery Wlan OID related function.
- *
- * 03 01 2011 yuche.tsai
- * [WCXRP00000245] 1. Invitation Request/Response.
-2. Provision Discovery Request/Response
-
- * Update Service Discovery Related wlanoid function.
- *
- * 02 09 2011 yuche.tsai
- * [WCXRP00000245] 1. Invitation Request/Response.
-2. Provision Discovery Request/Response
-
- * Add Service Discovery Indication Related code.
- *
- * 01 26 2011 yuche.tsai
- * [WCXRP00000245] 1. Invitation Request/Response.
-2. Provision Discovery Request/Response
-
- * Add Service Discovery Function.
- *
- * 01 05 2011 cp.wu
- * [WCXRP00000283] [MT6620 Wi-Fi][Driver][Wi-Fi Direct] Implementation of interface
- *  for supporting Wi-Fi Direct Service Discovery ioctl implementations for P2P Service Discovery
- *
- * 01 04 2011 cp.wu
- * [WCXRP00000338] [MT6620 Wi-Fi][Driver] Separate kalMemAlloc into kmalloc and vmalloc implementations to
- * ease physically continuous memory demands separate kalMemAlloc() into virtually-continuous
- * and physically-continuous type to ease slab system pressure
- *
- * 12 22 2010 cp.wu
- * [WCXRP00000283] [MT6620 Wi-Fi][Driver][Wi-Fi Direct] Implementation of interface
- * for supporting Wi-Fi Direct Service Discovery
- * 1. header file restructure for more clear module isolation
- * 2. add function interface definition for implementing Service Discovery callbacks
- *
- * 10 04 2010 cp.wu
- * [WCXRP00000077] [MT6620 Wi-Fi][Driver][FW] Eliminate use of ENUM_NETWORK_TYPE_T
- * and replaced by ENUM_NETWORK_TYPE_INDEX_T only remove ENUM_NETWORK_TYPE_T definitions
- *
- * 09 28 2010 wh.su
- * NULL
- * [WCXRP00000069][MT6620 Wi-Fi][Driver] Fix some code for phase 1 P2P Demo.
- *
- * 09 21 2010 kevin.huang
- * [WCXRP00000054] [MT6620 Wi-Fi][Driver] Restructure driver for second Interface
- * Isolate P2P related function for Hardware Software Bundle
- *
- * 09 03 2010 kevin.huang
- * NULL
- * Refine #include sequence and solve recursive/nested #include issue
- *
- * 08 23 2010 cp.wu
- * NULL
- * revise constant definitions to be matched with implementation (original cmd-event definition is deprecated)
- *
- * 08 16 2010 cp.wu
- * NULL
- * add subroutines for P2P to set multicast list.
- *
- * 08 16 2010 george.huang
- * NULL
- * .
- *
- * 08 16 2010 george.huang
- * NULL
- * support wlanoidSetP2pPowerSaveProfile() in P2P
- *
- * 08 16 2010 george.huang
- * NULL
- * Support wlanoidSetNetworkAddress() for P2P
- *
- * 07 08 2010 cp.wu
- *
- * [WPD00003833] [MT6620 and MT5931] Driver migration - move to new repository.
- *
- * 06 25 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * add API in que_mgt to retrieve sta-rec index for security frames.
- *
- * 06 24 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * 802.1x and bluetooth-over-Wi-Fi security frames are now delievered to firmware via command path instead of data path.
- *
- * 06 11 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * 1) migrate assoc.c.
- * 2) add ucTxSeqNum for tracking frames which needs TX-DONE awareness
- * 3) add configuration options for CNM_MEM and RSN modules
- * 4) add data path for management frames
- * 5) eliminate rPacketInfo of MSDU_INFO_T
- *
- * 06 06 2010 kevin.huang
- * [WPD00003832][MT6620 5931] Create driver base
- * [MT6620 5931] Create driver base
- *
- * 05 17 2010 cp.wu
- * [WPD00003831][MT6620 Wi-Fi] Add framework for Wi-Fi Direct support
- * 1) add timeout handler mechanism for pending command packets
- * 2) add p2p add/removal key
- *
-**
 */
 
 /******************************************************************************
@@ -396,7 +180,7 @@ wlanoidSetAddP2PKey(IN P_ADAPTER_T prAdapter,
 	P_STA_RECORD_T prStaRec = (P_STA_RECORD_T) NULL;
 
 	DEBUGFUNC("wlanoidSetAddP2PKey");
-	DBGLOG(REQ, INFO, "\n");
+	DBGLOG(REQ, INFO, "wlanoidSetAddP2PKey\n");
 
 	ASSERT(prAdapter);
 	ASSERT(pvSetBuffer);
@@ -443,6 +227,9 @@ wlanoidSetAddP2PKey(IN P_ADAPTER_T prAdapter,
 
 	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, prNewKey->ucBssIdx);
 	ASSERT(prBssInfo);
+
+	if (prBssInfo == NULL)
+		return WLAN_STATUS_FAILURE;
 
 	if (prBssInfo->ucBMCWlanIndex >= WTBL_SIZE) {
 		prBssInfo->ucBMCWlanIndex =
@@ -512,19 +299,14 @@ wlanoidSetAddP2PKey(IN P_ADAPTER_T prAdapter,
 				/* so use the rAisSpecificBssInfo to save key setting */
 				/* fgAddTxBcKey = TRUE; */
 			}
-		} else {
-			if (prBssInfo) {	/* GO/AP Tx BC */
-				ASSERT(prBssInfo->ucBMCWlanIndex < WTBL_SIZE);
-				rCmdKey.ucWlanIndex = prBssInfo->ucBMCWlanIndex;
-				/* rCmdKey.ucWlanIndex =  secPrivacySeekForBcEntry(prAdapter, prBssInfo->ucBssIndex, */
-				/* prBssInfo->aucBSSID, 0xff, rCmdKey.ucAlgorithmId, rCmdKey.ucKeyId, */
-				/* prBssInfo->ucCurrentGtkId, BIT(1)); */
-				prBssInfo->fgTxBcKeyExist = TRUE;
-				prBssInfo->ucTxDefaultKeyID = rCmdKey.ucKeyId;
-			} else {
-				rCmdKey.ucWlanIndex = 255;	/* GC WEP Tx key ? */
-				ASSERT(FALSE);
-			}
+		} else {	/* GO/AP Tx BC */
+			ASSERT(prBssInfo->ucBMCWlanIndex < WTBL_SIZE);
+			rCmdKey.ucWlanIndex = prBssInfo->ucBMCWlanIndex;
+			/* rCmdKey.ucWlanIndex =  secPrivacySeekForBcEntry(prAdapter, prBssInfo->ucBssIndex, */
+			/* prBssInfo->aucBSSID, 0xff, rCmdKey.ucAlgorithmId, rCmdKey.ucKeyId, */
+			/* prBssInfo->ucCurrentGtkId, BIT(1)); */
+			prBssInfo->fgTxBcKeyExist = TRUE;
+			prBssInfo->ucTxDefaultKeyID = rCmdKey.ucKeyId;
 		}
 	} else {
 		if (((rCmdKey.aucPeerAddr[0] & rCmdKey.aucPeerAddr[1] & rCmdKey.aucPeerAddr[2] &
@@ -566,7 +348,8 @@ wlanoidSetAddP2PKey(IN P_ADAPTER_T prAdapter,
 			prStaRec->ucCurrentGtkId = rCmdKey.ucKeyId;
 		else {
 			/* GC WEP? */
-			prBssInfo->ucCurrentGtkId = rCmdKey.ucKeyId;
+			if (prBssInfo)
+				prBssInfo->ucCurrentGtkId = rCmdKey.ucKeyId;
 		}
 	}
 
@@ -620,14 +403,14 @@ wlanoidSetRemoveP2PKey(IN P_ADAPTER_T prAdapter,
 	/* Check bit 31: this bit should always 0 */
 	if (prRemovedKey->u4KeyIndex & IS_TRANSMIT_KEY) {
 		/* Bit 31 should not be set */
-		DBGLOG(REQ, ERROR, "invalid key index: 0x%08lx\n", prRemovedKey->u4KeyIndex);
+		DBGLOG(REQ, ERROR, "invalid key index: 0x%08x\n", prRemovedKey->u4KeyIndex);
 		return WLAN_STATUS_INVALID_DATA;
 	}
 
 	/* Check bits 8 ~ 29 should always be 0 */
 	if (prRemovedKey->u4KeyIndex & BITS(8, 29)) {
 		/* Bit 31 should not be set */
-		DBGLOG(REQ, ERROR, "invalid key index: 0x%08lx\n", prRemovedKey->u4KeyIndex);
+		DBGLOG(REQ, ERROR, "invalid key index: 0x%08x\n", prRemovedKey->u4KeyIndex);
 		return WLAN_STATUS_INVALID_DATA;
 	}
 
@@ -848,7 +631,7 @@ wlanoidSetP2pPowerSaveProfile(IN P_ADAPTER_T prAdapter,
 
 	*pu4SetInfoLen = sizeof(PARAM_POWER_MODE);
 	if (u4SetBufferLen < sizeof(PARAM_POWER_MODE)) {
-		DBGLOG(REQ, WARN, "Invalid length %ld\n", u4SetBufferLen);
+		DBGLOG(REQ, WARN, "Invalid length %u\n", u4SetBufferLen);
 		return WLAN_STATUS_INVALID_LENGTH;
 	} else if (*(PPARAM_POWER_MODE) pvSetBuffer >= Param_PowerModeMax) {
 		DBGLOG(REQ, WARN, "Invalid power mode %d\n", *(PPARAM_POWER_MODE) pvSetBuffer);
@@ -956,7 +739,7 @@ wlanoidSetP2pSetNetworkAddress(IN P_ADAPTER_T prAdapter,
 		prCmdNetworkAddressList->ucAddressCount = (UINT_8) u4IpAddressCount;
 		prNetworkAddress = prNetworkAddressList->arAddress;
 
-		DBGLOG(INIT, INFO, "u4IpAddressCount (%ld)\n", (INT_32) u4IpAddressCount);
+		DBGLOG(INIT, INFO, "u4IpAddressCount (%d)\n", (INT_32) u4IpAddressCount);
 		for (i = 0, j = 0; i < prNetworkAddressList->u4AddressCount; i++) {
 			if (prNetworkAddress->u2AddressType == PARAM_PROTOCOL_ID_TCP_IP &&
 			    prNetworkAddress->u2AddressLength == sizeof(PARAM_NETWORK_ADDRESS_IP)) {
@@ -1025,7 +808,7 @@ wlanoidSetP2PMulticastList(IN P_ADAPTER_T prAdapter,
 
 	/* The data must be a multiple of the Ethernet address size. */
 	if ((u4SetBufferLen % MAC_ADDR_LEN)) {
-		DBGLOG(REQ, WARN, "Invalid MC list length %ld\n", u4SetBufferLen);
+		DBGLOG(REQ, WARN, "Invalid MC list length %u\n", u4SetBufferLen);
 
 		*pu4SetInfoLen = (((u4SetBufferLen + MAC_ADDR_LEN) - 1) / MAC_ADDR_LEN) * MAC_ADDR_LEN;
 
@@ -1170,11 +953,11 @@ wlanoidGetP2PSDRequest(IN P_ADAPTER_T prAdapter,
 		       IN PVOID pvQueryBuffer, IN UINT_32 u4QueryBufferLen, OUT PUINT_32 pu4QueryInfoLen)
 {
 	WLAN_STATUS rWlanStatus = WLAN_STATUS_SUCCESS;
-	PUINT_8 pucPacketBuffer = NULL, pucTA = NULL;
+	/*PUINT_8 pucPacketBuffer = NULL, pucTA = NULL;*/
 /* PUINT_8 pucChannelNum = NULL; */
-	PUINT_16 pu2PacketLength = NULL;
-	P_WLAN_MAC_HEADER_T prWlanHdr = (P_WLAN_MAC_HEADER_T) NULL;
-	UINT_8 ucVersionNum = 0;
+	/*PUINT_16 pu2PacketLength = NULL;*/
+	/*P_WLAN_MAC_HEADER_T prWlanHdr = (P_WLAN_MAC_HEADER_T) NULL;*/
+	/*UINT_8 ucVersionNum = 0;*/
 /* UINT_8 ucChannelNum = 0, ucSeqNum = 0; */
 
 	ASSERT(prAdapter);
@@ -1217,7 +1000,7 @@ wlanoidGetP2PSDRequest(IN P_ADAPTER_T prAdapter,
 	*pu4QueryInfoLen = 0;
 	return rWlanStatus;
 #endif
-
+	/*
 	prWlanHdr = (P_WLAN_MAC_HEADER_T) pucPacketBuffer;
 
 	kalMemCopy(pucTA, prWlanHdr->aucAddr2, MAC_ADDR_LEN);
@@ -1231,6 +1014,7 @@ wlanoidGetP2PSDRequest(IN P_ADAPTER_T prAdapter,
 	}
 
 	return rWlanStatus;
+	*/
 }				/* end of wlanoidGetP2PSDRequest() */
 
 /*----------------------------------------------------------------------------*/
@@ -1257,11 +1041,11 @@ wlanoidGetP2PSDResponse(IN P_ADAPTER_T prAdapter,
 			IN PVOID pvQueryBuffer, IN UINT_32 u4QueryBufferLen, OUT PUINT_32 pu4QueryInfoLen)
 {
 	WLAN_STATUS rWlanStatus = WLAN_STATUS_SUCCESS;
-	P_WLAN_MAC_HEADER_T prWlanHdr = (P_WLAN_MAC_HEADER_T) NULL;
+	/*P_WLAN_MAC_HEADER_T prWlanHdr = (P_WLAN_MAC_HEADER_T) NULL;*/
 	/* UINT_8 ucSeqNum = 0, */
-	UINT_8 ucVersionNum = 0;
-	PUINT_8 pucPacketContent = (PUINT_8) NULL, pucTA = (PUINT_8) NULL;
-	PUINT_16 pu2PacketLength = (PUINT_16) NULL;
+	/*UINT_8 ucVersionNum = 0;*/
+	/*PUINT_8 pucPacketContent = (PUINT_8) NULL, pucTA = (PUINT_8) NULL;*/
+	/*PUINT_16 pu2PacketLength = (PUINT_16) NULL;*/
 
 	ASSERT(prAdapter);
 	ASSERT(pu4QueryInfoLen);
@@ -1305,6 +1089,7 @@ wlanoidGetP2PSDResponse(IN P_ADAPTER_T prAdapter,
 	*pu4QueryInfoLen = 0;
 	return rWlanStatus;
 #endif
+	/*
 	prWlanHdr = (P_WLAN_MAC_HEADER_T) pucPacketContent;
 
 	kalMemCopy(pucTA, prWlanHdr->aucAddr2, MAC_ADDR_LEN);
@@ -1317,6 +1102,7 @@ wlanoidGetP2PSDResponse(IN P_ADAPTER_T prAdapter,
 	}
 
 	return rWlanStatus;
+	*/
 }				/* end of wlanoidGetP2PSDResponse() */
 
 /*----------------------------------------------------------------------------*/
@@ -1593,7 +1379,7 @@ wlanoidSetUApsdParam(IN P_ADAPTER_T prAdapter,
 	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, prUapsdParam->ucBssIdx);
 	prPmProfSetupInfo = &prBssInfo->rPmProfSetupInfo;
 
-	kalMemZero(&rCmdUapsdParam, sizeof(CMD_CUSTOM_OPPPS_PARAM_STRUCT_T));
+	kalMemZero(&rCmdUapsdParam, sizeof(CMD_CUSTOM_UAPSD_PARAM_STRUCT_T));
 	rCmdUapsdParam.fgEnAPSD = prUapsdParam->fgEnAPSD;
 
 	rCmdUapsdParam.fgEnAPSD_AcBe = prUapsdParam->fgEnAPSD_AcBe;
@@ -1612,17 +1398,6 @@ wlanoidSetUApsdParam(IN P_ADAPTER_T prAdapter,
 	rCmdUapsdParam.ucMaxSpLen = prUapsdParam->ucMaxSpLen;
 	prPmProfSetupInfo->ucUapsdSp = prUapsdParam->ucMaxSpLen;
 
-#if 0
-	return wlanSendSetQueryCmd(prAdapter,
-				   CMD_ID_SET_UAPSD_PARAM,
-				   TRUE,
-				   FALSE,
-				   TRUE,
-				   nicCmdEventSetCommon,
-				   nicOidCmdTimeoutCommon,
-				   sizeof(CMD_CUSTOM_OPPPS_PARAM_STRUCT_T),
-				   (PUINT_8) &rCmdUapsdParam, pvSetBuffer, u4SetBufferLen);
-#else
 	return wlanoidSendSetQueryP2PCmd(prAdapter,
 					 CMD_ID_SET_UAPSD_PARAM,
 					 prBssInfo->ucBssIndex,
@@ -1631,10 +1406,8 @@ wlanoidSetUApsdParam(IN P_ADAPTER_T prAdapter,
 					 TRUE,
 					 NULL,
 					 nicOidCmdTimeoutCommon,
-					 sizeof(CMD_CUSTOM_OPPPS_PARAM_STRUCT_T),
+					 sizeof(CMD_CUSTOM_UAPSD_PARAM_STRUCT_T),
 					 (PUINT_8) &rCmdUapsdParam, pvSetBuffer, u4SetBufferLen);
-
-#endif
 }
 
 WLAN_STATUS
@@ -1666,10 +1439,10 @@ wlanoidQueryP2pOpChannel(IN P_ADAPTER_T prAdapter,
 		rResult = WLAN_STATUS_INVALID_DATA;
 		break;
 #endif
-
+/*
 		*pu4QueryInfoLen = sizeof(UINT_8);
 		rResult = WLAN_STATUS_SUCCESS;
-
+*/
 	} while (FALSE);
 
 	return rResult;

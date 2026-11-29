@@ -3001,7 +3001,7 @@ static void capture_setting(kal_uint16 currefps)
   else// default
 	normal_capture_setting();
 }
-
+/*
 static void normal_video_setting(kal_uint16 currefps)
 {
 	LOG_INF("E! currefps:%d\n",currefps);
@@ -3251,6 +3251,7 @@ static void normal_video_setting(kal_uint16 currefps)
   LOG_INF( "Exit!");
 
 }
+*/
 static void hs_video_setting(void)
 {
 	//int retry=0;

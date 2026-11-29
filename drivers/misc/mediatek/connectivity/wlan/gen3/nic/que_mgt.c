@@ -1,4 +1,16 @@
 /*
+* Copyright (C) 2016 MediaTek Inc.
+*
+* This program is free software; you can redistribute it and/or modify
+* it under the terms of the GNU General Public License version 2 as
+* published by the Free Software Foundation.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+* See http://www.gnu.org/licenses/gpl-2.0.html for more details.
+*/
+/*
 ** Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/nic/que_mgt.c#3
 */
 
@@ -8,601 +20,6 @@
     The main tasks of queue management include TC-based HIF TX flow control,
     adaptive TC quota adjustment, HIF TX grant scheduling, Power-Save
     forwarding control, RX packet reordering, and RX BA agreement management.
-*/
-
-/*
-** Log: que_mgt.c
-**
-** 11 04 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** 1. Fix Tx resource counter calculation issue
-** 2. Add more protection for Tx pending counter equals to 0 issue
-**
-** 10 29 2013 tsaiyuan.hsu
-** [BORA00002222] MT6630 unified MAC RXM
-** fix the wlan index when rx control frames.
-**
-** 10 16 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** Refine per-STA dequeue algorithm
-**
-** 09 25 2013 tsaiyuan.hsu
-** [BORA00002222] MT6630 unified MAC RXM
-** not check duplication for BMC packets.
-**
-** 09 25 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** Add fast TC resource adjustment feature
-**
-** 09 24 2013 tsaiyuan.hsu
-** [BORA00002222] MT6630 unified MAC RXM
-** check if through header translated by HW before enter into reordering buffer.
-**
-** 08 30 2013 yuche.tsai
-** [BORA00002761] [MT6630][Wi-Fi Direct][Driver] Group Interface formation
-** Fix Wi-Fi Direct Tx Probe Request Channel Bug.
-**
-** 08 23 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** 1. Reset MSDU_INFO for data packet to avoid unexpected Tx status
-** 2. Drop Tx packet to non-associated STA in driver
-**
-** 08 19 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** 1. Enable TC resource adjust feature
-** 2. Set Non-QoS data frame to TC5
-**
-** 08 07 2013 tsaiyuan.hsu
-** [BORA00002222] MT6630 unified MAC RXM
-** .
-**
-** 08 06 2013 tsaiyuan.hsu
-** [BORA00002222] MT6630 unified MAC RXM
-** change the sequence to retrieve SSN by group4.
-**
-** 08 06 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** Set BMC packet retry limit to unlimit
-**
-** 08 05 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** 1. Change BMC Q resource counter to page
-**
-** 07 31 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** 1. Fix NetDev binding issue
-**
-** 07 30 2013 wh.su
-** [BORA00002446] [MT6630] [Wi-Fi] [Driver] Update the security function code
-** Add Rx TKIP mic check
-**
-** 07 30 2013 tsaiyuan.hsu
-** [BORA00002222] MT6630 unified MAC RXM
-** add defragmentation.
-**
-** 07 29 2013 tsaiyuan.hsu
-** [BORA00002222] MT6630 unified MAC RXM
-** enable rx duplicate check.
-**
-** 07 26 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** 1. Reduce extra Tx frame header parsing
-** 2. Add TX port control
-** 3. Add net interface to BSS binding
-**
-** 07 18 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** 1. Update TxDesc PF bit setting rule
-** 2. Remove unnecessary QM function
-**
-** 07 12 2013 tsaiyuan.hsu
-** [BORA00002222] MT6630 unified MAC RXM
-** 1. fix rx groups retrival.
-** 2. avoid reordering if bmc packets
-**
-** 07 10 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** 1. Fix KE at qmEnqueueTxPackets while turning off
-** 2. Temp solution for Tx protected data packet
-**
-** 07 04 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** Update Tx path for 1x packet
-**
-** 07 04 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** Update for 1st Connection.
-**
-** 07 03 2013 tsaiyuan.hsu
-** [BORA00002222] MT6630 unified MAC RXM
-** .
-**
-** 07 03 2013 tsaiyuan.hsu
-** [BORA00002222] MT6630 unified MAC RXM
-** 1. correct header offset
-** 2. tentatively disable duplicate check .
-**
-** 03 20 2013 tsaiyuan.hsu
-** [BORA00002222] MT6630 unified MAC RXM
-** add rx duplicate check.
-**
-** 03 12 2013 tsaiyuan.hsu
-** [BORA00002222] MT6630 unified MAC RXM
-** add rx data and management processing.
-**
-** 03 12 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** Update Tx utility function for management frame
-**
-** 02 19 2013 cp.wu
-** [BORA00002227] [MT6630 Wi-Fi][Driver] Update for Makefile and HIFSYS modifications
-** take use of GET_BSS_INFO_BY_INDEX() and MAX_BSS_INDEX macros
-** for correctly indexing of BSS-INFO pointers
-**
-** 01 28 2013 cm.chang
-** [BORA00002149] [MT6630 Wi-Fi] Initial software development
-** Sync CMD format
-**
-** 01 22 2013 cp.wu
-** [BORA00002253] [MT6630 Wi-Fi][Driver][Firmware] Add NLO and timeout mechanism to SCN module
-** modification for ucBssIndex migration
-**
-** 01 21 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** Update TX path based on new ucBssIndex modifications.
-**
-** 01 15 2013 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** Update Tx done resource release mechanism.
-**
-** 12 27 2012 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** Update MQM index mapping mechanism
-** 1. TID to ACI
-** 2. ACI to SW TxQ
-** 3. ACI to network TC resource
-**
-** 12 21 2012 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** Update TxD template feature.
-**
-** 12 18 2012 terry.wu
-** [BORA00002207] [MT6630 Wi-Fi] TXM & MQM Implementation
-** Page count resource management.
-**
-** 09 17 2012 cm.chang
-** [BORA00002149] [MT6630 Wi-Fi] Initial software development
-** Duplicate source from MT6620 v2.3 driver branch
-** (Davinci label: MT6620_WIFI_Driver_V2_3_120913_1942_As_MT6630_Base)
- *
- * 03 02 2012 terry.wu
- * NULL
- * Sync CFG80211 modification from branch 2,2.
- *
- * 02 23 2012 eddie.chen
- * [WCXRP00001194] [MT6620][DRV/FW] follow admission control bit to change the enqueue rule
- * Change the enqueue policy when ACM = 1.
- *
- * 11 22 2011 yuche.tsai
- * NULL
- * Code refine, remove one #if 0 code.
- *
- * 11 19 2011 eddie.chen
- * [WCXRP00001096] [MT6620 Wi-Fi][Driver/FW] Enhance the log function (xlog)
- * Add xlog for tx
- *
- * 11 18 2011 yuche.tsai
- * NULL
- * CONFIG P2P support RSSI query, default turned off.
- *
- * 11 18 2011 eddie.chen
- * [WCXRP00001096] [MT6620 Wi-Fi][Driver/FW] Enhance the log function (xlog)
- * Fix xlog format to hex format
- *
- * 11 17 2011 tsaiyuan.hsu
- * [WCXRP00001115] [MT6620 Wi-Fi][DRV] avoid deactivating staRec when changing state 3 to 3.
- * avoid deactivating staRec when changing state from 3 to 3.
- *
- * 11 11 2011 tsaiyuan.hsu
- * [WCXRP00001083] [MT6620 Wi-Fi][DRV]] dump debug counter or frames when debugging is triggered
- * add debug msg for xlog.
- *
- * 11 11 2011 tsaiyuan.hsu
- * [WCXRP00001083] [MT6620 Wi-Fi][DRV]] dump debug counter or frames when debugging is triggered
- * add debug counters of bb and ar for xlog.
- *
- * 11 10 2011 eddie.chen
- * [WCXRP00001096] [MT6620 Wi-Fi][Driver/FW] Enhance the log function (xlog)
- * Use short name for xlog.
- *
- * 11 10 2011 eddie.chen
- * [WCXRP00001096] [MT6620 Wi-Fi][Driver/FW] Enhance the log function (xlog)
- * Modify the QM xlog level and remove LOG_FUNC.
- *
- * 11 10 2011 chinglan.wang
- * NULL
- * [WiFi WPS]Can't switch to new AP via WPS PBC when there existing a connection to another AP.
- *
- * 11 09 2011 chinglan.wang
- * NULL
- * [WiFi direct]Can't make P2P connect via PBC.
- *
- * 11 08 2011 eddie.chen
- * [WCXRP00001096] [MT6620 Wi-Fi][Driver/FW] Enhance the log function (xlog)
- * Add xlog function.
- *
- * 11 07 2011 tsaiyuan.hsu
- * [WCXRP00001083] [MT6620 Wi-Fi][DRV]] dump debug counter or frames when debugging is triggered
- * add debug counters and periodically dump counters for debugging.
- *
- * 11 01 2011 chinglan.wang
- * NULL
- * Modify the Wi-Fi method of the flush TX queue when disconnect the AP.
- * If disconnect the AP and flush all the data frame in the TX queue, WPS cannot do the 4-way handshake to connect to
- * the AP..
- *
- * 10 25 2011 wh.su
- * [WCXRP00001059] [MT6620 Wi-Fi][Driver][P2P] Fixed sometimes data (1x) will not indicate to upper layer due ba check
- * un-expect
- * let the Rx BA accept even the sta not valid.
- *
- * 09 28 2011 tsaiyuan.hsu
- * [WCXRP00000900] [MT5931 Wi-Fi] Improve balance of TX and RX
- * enlarge window size only by 4.
- *
- * 09 01 2011 tsaiyuan.hsu
- * [WCXRP00000900] [MT5931 Wi-Fi] Improve balance of TX and RX
- * set rx window size as twice buffer size.
- *
- * 08 23 2011 yuche.tsai
- * NULL
- * Fix multicast address list issue.
- *
- * 08 03 2011 tsaiyuan.hsu
- * [WCXRP00000900] [MT5931 Wi-Fi] Improve balance of TX and RX
- * force window size at least 16.
- *
- * 08 02 2011 yuche.tsai
- * [WCXRP00000896] [Volunteer Patch][WiFi Direct][Driver] GO with multiple client, TX deauth to a disconnecting device
- * issue.
- * Fix GO send deauth frame issue.
- *
- * 07 26 2011 eddie.chen
- * [WCXRP00000874] [MT5931][DRV] API for query the RX reorder queued packets counter
- * API for query the RX reorder queued packets counter.
- *
- * 07 07 2011 eddie.chen
- * [WCXRP00000834] [MT6620 Wi-Fi][DRV]  Send 1x packet when peer STA is in PS.
- * Add setEvent when free quota is updated.
- *
- * 07 05 2011 eddie.chen
- * [WCXRP00000834] [MT6620 Wi-Fi][DRV]  Send 1x packet when peer STA is in PS.
- * Send 1x when peer STA is in PS.
- *
- * 05 31 2011 eddie.chen
- * [WCXRP00000753] [MT5931 Wi-Fi][DRV] Adjust QM for MT5931
- * Fix the QM quota in MT5931.
- *
- * 05 11 2011 eddie.chen
- * [WCXRP00000709] [MT6620 Wi-Fi][Driver] Check free number before copying broadcast packet
- * Fix dest type when GO packet copying.
- *
- * 05 09 2011 yuche.tsai
- * [WCXRP00000712] [Volunteer Patch][MT6620][Driver] Sending deauth issue when Hot spot is disabled. (GO is dissolved)
- * Deauthentication frame is not bound to network active status.
- *
- * 05 09 2011 eddie.chen
- * [WCXRP00000709] [MT6620 Wi-Fi][Driver] Check free number before copying broadcast packet
- * Check free number before copying broadcast packet.
- *
- * 04 14 2011 eddie.chen
- * [WCXRP00000603] [MT6620 Wi-Fi][DRV] Fix Klocwork warning
- * Check the SW RFB free. Fix the compile warning..
- *
- * 04 12 2011 eddie.chen
- * [WCXRP00000617] [MT6620 Wi-Fi][DRV/FW] Fix for sigma
- * Fix the sta index in processing security frame
- * Simple flow control for TC4 to avoid mgt frames for PS STA to occupy the TC4
- * Add debug message.
- *
- * 04 11 2011 yuche.tsai
- * [WCXRP00000627] [Volunteer Patch][MT6620][Driver] Pending MMPUD of P2P Network may crash system issue.
- * Fix kernel panic issue when MMPDU of P2P is pending in driver.
- *
- * 04 08 2011 eddie.chen
- * [WCXRP00000617] [MT6620 Wi-Fi][DRV/FW] Fix for sigma
- * Fix for sigma
- *
- * 03 28 2011 eddie.chen
- * [WCXRP00000603] [MT6620 Wi-Fi][DRV] Fix Klocwork warning
- * Fix Klockwork warning.
- *
- * 03 28 2011 eddie.chen
- * [WCXRP00000602] [MT6620 Wi-Fi][DRV] Fix wmm parameters in beacon for BOW
- * Fix wmm parameters in beacon for BOW.
- *
- * 03 15 2011 eddie.chen
- * [WCXRP00000554] [MT6620 Wi-Fi][DRV] Add sw control debug counter
- * Add sw debug counter for QM.
- *
- * 02 23 2011 eddie.chen
- * [WCXRP00000463] [MT6620 Wi-Fi][FW/Driver][Hotspot] Cannot update WMM PS STA's partital bitmap
- * Fix parsing WMM INFO and bmp delivery bitmap definition.
- *
- * 02 17 2011 eddie.chen
- * [WCXRP00000458] [MT6620 Wi-Fi][Driver] BOW Concurrent - ProbeResp was exist in other channel
- * 1) Chnange GetFrameAction decision when BSS is absent.
- * 2) Check channel and resource in processing ProbeRequest
- *
- * 02 08 2011 eddie.chen
- * [WCXRP00000426] [MT6620 Wi-Fi][FW/Driver] Add STA aging timeout and defualtHwRatein AP mode
- * Add event STA agint timeout
- *
- * 01 27 2011 tsaiyuan.hsu
- * [WCXRP00000392] [MT6620 Wi-Fi][Driver] Add Roaming Support
- * add roaming fsm
- * 1. not support 11r, only use strength of signal to determine roaming.
- * 2. not enable CFG_SUPPORT_ROAMING until completion of full test.
- * 3. in 6620, adopt work-around to avoid sign extension problem of cck of hw
- * 4. assume that change of link quality in smooth way.
- *
- * 01 25 2011 yuche.tsai
- * [WCXRP00000388] [Volunteer Patch][MT6620][Driver/Fw] change Station Type in station record.
- * Change Station Type in Station Record, Modify MACRO definition for getting station type & network type index & Role.
- *
- * 01 24 2011 eddie.chen
- * [WCXRP00000385] [MT6620 Wi-Fi][DRV] Add destination decision for forwarding packets
- * Remove comments.
- *
- * 01 24 2011 eddie.chen
- * [WCXRP00000385] [MT6620 Wi-Fi][DRV] Add destination decision for forwarding packets
- * Add destination decision in AP mode.
- *
- * 01 14 2011 wh.su
- * [WCXRP00000099] [MT6620 Wi-Fi] [Driver] workaround to let the de-authentication can be send out[WCXRP00000326]
- * [MT6620][Wi-Fi][Driver] check in the binary format gl_sec.o.new instead of use change type!!!
- * Allow 802.1x can be send even the net is not active due the drver / fw sync issue.
- *
- * 01 13 2011 eddie.chen
- * [WCXRP00000322] Add WMM IE in beacon,
-Add per station flow control when STA is in PS
- * Fix typo and compile error.
- *
- * 01 12 2011 eddie.chen
- * [WCXRP00000322] Add WMM IE in beacon,
-Add per station flow control when STA is in PS
- * Fix WMM parameter condition for STA
- *
- * 01 12 2011 eddie.chen
- * [WCXRP00000322] Add WMM IE in beacon,
-Add per station flow control when STA is in PS
- * 1) Check Bss if support QoS before adding WMMIE
- * 2) Check if support prAdapter->rWifiVar QoS and uapsd in flow control
- *
- * 01 12 2011 george.huang
- * [WCXRP00000355] [MT6620 Wi-Fi] Set WMM-PS related setting with qualifying AP capability
- * Update MQM for WMM IE generation method
- *
- * 01 11 2011 eddie.chen
- * [WCXRP00000322] Add WMM IE in beacon,
-Add per station flow control when STA is in PS
-
- * Add per STA flow control when STA is in PS mode
- *
- * 01 03 2011 george.huang
- * [WCXRP00000152] [MT6620 Wi-Fi] AP mode power saving function
- * update prStaRec->fgIsUapsdSupported flag.
- *
- * 12 29 2010 eddie.chen
- * [WCXRP00000322] Add WMM IE in beacon,
-Add per station flow control when STA is in PS
-
- * Add WMM parameter for broadcast.
- *
- * 12 29 2010 eddie.chen
- * [WCXRP00000322] Add WMM IE in beacon,
-Add per station flow control when STA is in PS
-
- * 1) PS flow control event
- *
- * 2) WMM IE in beacon, assoc resp, probe resp
- *
- * 12 23 2010 george.huang
- * [WCXRP00000152] [MT6620 Wi-Fi] AP mode power saving function
- * 1. update WMM IE parsing, with ASSOC REQ handling
- * 2. extend U-APSD parameter passing from driver to FW
- *
- * 10 14 2010 wh.su
- * [WCXRP00000099] [MT6620 Wi-Fi] [Driver] workaround to let the de-authentication can be send out
- * use the #14 and modify the add code for check MMPDU.
- *
- * 10 14 2010 wh.su
- * [WCXRP00000099] [MT6620 Wi-Fi] [Driver] workaround to let the de-authentication can be send out
- * only MMPDU not check the netActive flag.
- *
- * 10 14 2010 wh.su
- * [WCXRP00000099] [MT6620 Wi-Fi] [Driver] workaround to let the de-authentication can be send out
- * not check the netActive flag for mgmt .
- *
- * 10 04 2010 cp.wu
- * [WCXRP00000077] [MT6620 Wi-Fi][Driver][FW] Eliminate use of ENUM_NETWORK_TYPE_T and replaced by
- * ENUM_NETWORK_TYPE_INDEX_T only
- * remove ENUM_NETWORK_TYPE_T definitions
- *
- * 09 21 2010 kevin.huang
- * [WCXRP00000052] [MT6620 Wi-Fi][Driver] Eliminate Linux Compile Warning
- * Eliminate Linux Compile Warning
- *
- * 08 30 2010 yarco.yang
- * NULL
- * Fixed klockwork error message
- *
- * 08 18 2010 yarco.yang
- * NULL
- * 1. Fixed HW checksum offload function not work under Linux issue.
- * 2. Add debug message.
- *
- * 08 10 2010 yarco.yang
- * NULL
- * Code refine
- *
- * 08 06 2010 yarco.yang
- * NULL
- * Update qmGetFrameAction() to allow P2P MGMT frame w/o STA_Record  still can perform TX action
- *
- * 07 26 2010 cp.wu
- *
- * AIS-FSM FIX: return channel privilege even when the privilege is not granted yet
- * QM: qmGetFrameAction() won't assert when corresponding STA-REC index is not found
- *
- * 07 20 2010 yarco.yang
- *
- * Add to SetEvent when BSS is from Absent to Present or STA from PS to Awake
- *
- * 07 16 2010 yarco.yang
- *
- * 1. Support BSS Absence/Presence Event
- * 2. Support STA change PS mode Event
- * 3. Support BMC forwarding for AP mode.
- *
- * 07 14 2010 yarco.yang
- *
- * 1. Remove CFG_MQM_MIGRATION
- * 2. Add CMD_UPDATE_WMM_PARMS command
- *
- * 07 13 2010 yarco.yang
- *
- * [WPD00003849]
- * [MT6620 and MT5931] SW Migration, add qmGetFrameAction() API for CMD Queue Processing
- *
- * 07 09 2010 yarco.yang
- *
- * [MT6620 and MT5931] SW Migration: Add ADDBA support
- *
- * 07 08 2010 cp.wu
- *
- * [WPD00003833] [MT6620 and MT5931] Driver migration - move to new repository.
- *
- * 07 08 2010 yarco.yang
- * [WPD00003837][MT6620]Data Path Refine
- * .
- *
- * 07 06 2010 yarco.yang
- * [WPD00003837][MT6620]Data Path Refine
- * Use fgInUse instead of fgIsValid for De-queue judgement
- *
- * 07 06 2010 yarco.yang
- * [WPD00003837][MT6620]Data Path Refine
- * For MMPDU, STA_REC will be decided by caller module
- *
- * 07 06 2010 yarco.yang
- * [WPD00003837][MT6620]Data Path Refine
- * Add MGMT Packet type for HIF_TX_HEADER
- *
- * 06 29 2010 yarco.yang
- * [WPD00003837][MT6620]Data Path Refine
- * replace g_rQM with Adpater->rQM
- *
- * 06 25 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * add API in que_mgt to retrieve sta-rec index for security frames.
- *
- * 06 23 2010 yarco.yang
- * [WPD00003837][MT6620]Data Path Refine
- * Merge g_arStaRec[] into adapter->arStaRec[]
- *
- * 06 21 2010 yarco.yang
- * [WPD00003837][MT6620]Data Path Refine
- * Support CFG_MQM_MIGRATION flag
- *
- * 06 11 2010 cp.wu
- * [WPD00003833][MT6620 and MT5931] Driver migration
- * 1) migrate assoc.c.
- * 2) add ucTxSeqNum for tracking frames which needs TX-DONE awareness
- * 3) add configuration options for CNM_MEM and RSN modules
- * 4) add data path for management frames
- * 5) eliminate rPacketInfo of MSDU_INFO_T
- *
- * 06 06 2010 kevin.huang
- * [WPD00003832][MT6620 5931] Create driver base
- * [MT6620 5931] Create driver base
- *
- * 03 31 2010 tehuang.liu
- * [WPD00001943]Create WiFi test driver framework on WinXP
- * Refined the debug msg
- *
- * 03 30 2010 cp.wu
- * [WPD00001943]Create WiFi test driver framework on WinXP
- * comment out one assertion which refer to undefined data member.
- *
- * 03 30 2010 tehuang.liu
- * [WPD00001943]Create WiFi test driver framework on WinXP
- * Enabled adaptive TC resource control
- *
- * 03 24 2010 jeffrey.chang
- * [WPD00003826]Initial import for Linux port
- * initial import for Linux port
- *
-* 03 17 2010 tehuang.liu
- * [WPD00001943]Create WiFi test driver framework on WinXP
- * Changed STA_REC index determination rules (DA=BMCAST always --> STA_REC_INDEX_BMCAST)
- *
- * 03 11 2010 tehuang.liu
- * [WPD00001943]Create WiFi test driver framework on WinXP
- * Fixed buffer leak when processing BAR frames
- *
- * 03 02 2010 tehuang.liu
- * [WPD00001943]Create WiFi test driver framework on WinXP
- * For TX packets with STA_REC index = STA_REC_INDEX_NOT_FOUND, use TC5
- *
- * 03 01 2010 tehuang.liu
- * [WPD00001943]Create WiFi test driver framework on WinXP
- * Fixed STA_REC index determination bug (fgIsValid shall be checked)
- *
- * 02 25 2010 tehuang.liu
- * [WPD00001943]Create WiFi test driver framework on WinXP
- * Refined function qmDetermineStaRecIndex() for BMCAST packets
- *
- * 02 25 2010 tehuang.liu
- * [WPD00001943]Create WiFi test driver framework on WinXP
- * Enabled multi-STA TX path with fairness
- *
- * 02 24 2010 tehuang.liu
- * [WPD00001943]Create WiFi test driver framework on WinXP
- * Enabled dynamically activating and deactivating STA_RECs
- *
- * 02 24 2010 tehuang.liu
- * [WPD00001943]Create WiFi test driver framework on WinXP
- * Added code for dynamic activating and deactivating STA_RECs.
- *
- * 01 13 2010 tehuang.liu
- * [WPD00001943]Create WiFi test driver framework on WinXP
- * Enabled the 802.1x path
- *
- * 01 13 2010 tehuang.liu
- * [WPD00001943]Create WiFi test driver framework on WinXP
- * Enabled the Burst_End Indication mechanism
-**  \main\maintrunk.MT6620WiFiDriver_Prj\13 2009-12-14 15:01:37 GMT MTK02468
-**  Fixed casting for qmAddRxBaEntry()
-**  \main\maintrunk.MT6620WiFiDriver_Prj\12 2009-12-10 16:51:03 GMT mtk02752
-**  remove SD1_SD3.. flag
-**  \main\maintrunk.MT6620WiFiDriver_Prj\11 2009-12-09 14:07:25 GMT MTK02468
-**  Added RX buffer reordering functions
-**  \main\maintrunk.MT6620WiFiDriver_Prj\10 2009-12-04 13:34:16 GMT MTK02468
-**  Modified Flush Queue function to let queues be reinitialized
-**  \main\maintrunk.MT6620WiFiDriver_Prj\9 2009-12-04 13:18:25 GMT MTK02468
-**  Added flushing per-Type queues code
-**  \main\maintrunk.MT6620WiFiDriver_Prj\8 2009-12-02 23:39:49 GMT MTK02468
-**  Added Debug msgs and fixed incorrect assert
-**  \main\maintrunk.MT6620WiFiDriver_Prj\4 2009-11-26 23:50:27 GMT MTK02468
-**  Bug fixing (qmDequeueTxPackets local variable initialization)
-**  \main\maintrunk.MT6620WiFiDriver_Prj\3 2009-11-26 09:39:25 GMT mtk02752
-**  correct and surpress PREfast warning
-**  \main\maintrunk.MT6620WiFiDriver_Prj\2 2009-11-23 22:10:55 GMT mtk02468
-**  Used SD1_SD3_DATAPATH_INTEGRATION
-**  \main\maintrunk.MT6620WiFiDriver_Prj\1 2009-11-23 22:02:30 GMT mtk02468
-**  Initial version
-**
 */
 
 /*******************************************************************************
@@ -694,16 +111,6 @@ static UINT_8 gatewayIp[4];
 ********************************************************************************
 */
 
-#define qmHandleRxPackets_AOSP_0 \
-do { \
-	if (IS_BMCAST_MAC_ADDR(pucEthDestAddr)) { \
-		prCurrSwRfb->eDst = RX_PKT_DESTINATION_HOST_WITH_FORWARD; \
-	} else if (UNEQUAL_MAC_ADDR(prBssInfo->aucOwnMacAddr, pucEthDestAddr)) { \
-		prCurrSwRfb->eDst = RX_PKT_DESTINATION_FORWARD; \
-		/* TODO : need to check the dst mac is valid */ \
-		/* If src mac is invalid, the packet will be freed in fw */ \
-	} \
-} while (0)
 #if CFG_RX_REORDERING_ENABLED
 #define qmHandleRxPackets_AOSP_1 \
 do { \
@@ -714,10 +121,10 @@ do { \
 	} \
 	/* ToDo[6630]: defragmentation */ \
 	if (prCurrSwRfb->fgFragFrame) { \
-		prCurrSwRfb = incRxDefragMPDU(prAdapter, prCurrSwRfb, prReturnedQue); \
+		prCurrSwRfb = nicRxDefragMPDU(prAdapter, prCurrSwRfb, prReturnedQue); \
 		if (prCurrSwRfb) { \
 			prRxStatus = prCurrSwRfb->prRxStatus; \
-			DBGLOG(QM, TRACE, "defragmentation RxStatus=%x\n", prRxStatus); \
+			DBGLOG(QM, TRACE, "defragmentation RxStatus=%p\n", prRxStatus); \
 		} \
 	} \
 	if (prCurrSwRfb) { \
@@ -741,7 +148,7 @@ do { \
 				/* SW TKIP MIC verify */ \
 				/* TODO:[6630] Need to Check Header Translation Case */ \
 				if (pucMicKey == NULL) { \
-					DBGLOG(RX, ERROR, "Mark NULL the Packet for TKIP Key Error\n"); \
+					DBGLOG(RX, ERROR, "No TKIP Mic Key\n"); \
 					fgMicErr = TRUE; \
 				} \
 				else if (tkipMicDecapsulate(prCurrSwRfb, pucMicKey) == FALSE) { \
@@ -1058,7 +465,7 @@ VOID qmActivateStaRec(IN P_ADAPTER_T prAdapter, IN P_STA_RECORD_T prStaRec)
 		(prStaRec->aprRxReorderParamRefTbl)[i] = NULL;
 #endif
 
-	DBGLOG(QM, TRACE, "QM: +STA[%ld]\n", (UINT_32) prStaRec->ucIndex);
+	DBGLOG(QM, TRACE, "QM: +STA[%d]\n", (UINT_32) prStaRec->ucIndex);
 }
 
 /*----------------------------------------------------------------------------*/
@@ -1263,7 +670,7 @@ P_MSDU_INFO_T qmFlushStaTxQueues(IN P_ADAPTER_T prAdapter, IN UINT_32 u4StaRecId
 	P_MSDU_INFO_T prMsduInfoListTail;
 	P_STA_RECORD_T prStaRec;
 
-	DBGLOG(QM, TRACE, "QM: Enter qmFlushStaTxQueues(%ld)\n", u4StaRecIdx);
+	DBGLOG(QM, TRACE, "QM: Enter qmFlushStaTxQueues(%d)\n", u4StaRecIdx);
 
 	ASSERT(u4StaRecIdx < CFG_NUM_OF_STA_RECORD);
 
@@ -1386,7 +793,7 @@ P_SW_RFB_T qmFlushStaRxQueue(IN P_ADAPTER_T prAdapter, IN UINT_32 u4StaRecIdx, I
 	P_RX_BA_ENTRY_T prReorderQueParm;
 	P_STA_RECORD_T prStaRec;
 
-	DBGLOG(QM, TRACE, "QM: Enter qmFlushStaRxQueues(%ld)\n", u4StaRecIdx);
+	DBGLOG(QM, TRACE, "QM: Enter qmFlushStaRxQueues(%u)\n", u4StaRecIdx);
 
 	prSwRfbListHead = prSwRfbListTail = NULL;
 
@@ -1550,6 +957,7 @@ P_MSDU_INFO_T qmEnqueueTxPackets(IN P_ADAPTER_T prAdapter, IN P_MSDU_INFO_T prMs
 	QUE_T rNotEnqueuedQue;
 
 	UINT_8 ucTC;
+	P_TX_CTRL_T prTxCtrl = &prAdapter->rTxCtrl;
 	P_QUE_MGT_T prQM = &prAdapter->rQM;
 	P_BSS_INFO_T prBssInfo;
 	BOOLEAN fgDropPacket;
@@ -1588,9 +996,8 @@ P_MSDU_INFO_T qmEnqueueTxPackets(IN P_ADAPTER_T prAdapter, IN P_MSDU_INFO_T prMs
 			qmDetermineStaRecIndex(prAdapter, prCurrentMsduInfo);
 
 			wlanUpdateTxStatistics(prAdapter, prCurrentMsduInfo, FALSE);	/*get per-AC Tx packets */
-
-			DBGLOG(QM, LOUD, "Enqueue MSDU by StaRec[%u]!\n", prCurrentMsduInfo->ucStaRecIndex);
-
+			if (prCurrentMsduInfo->ucDhcpArpFlag)
+				nicTxSetPktLowestFixedRate(prAdapter, prCurrentMsduInfo);
 			switch (prCurrentMsduInfo->ucStaRecIndex) {
 			case STA_REC_INDEX_BMCAST:
 				prTxQue = &prQM->arTxQueue[TX_QUEUE_INDEX_BMCAST];
@@ -1610,16 +1017,16 @@ P_MSDU_INFO_T qmEnqueueTxPackets(IN P_ADAPTER_T prAdapter, IN P_MSDU_INFO_T prMs
 
 				prTxQue = &rNotEnqueuedQue;
 
-				TX_INC_CNT(&prAdapter->rTxCtrl, TX_INACTIVE_STA_DROP);
+				TX_INC_CNT(prTxCtrl, TX_INACTIVE_STA_DROP);
 				QM_DBG_CNT_INC(prQM, QM_DBG_CNT_24);
 				break;
 
 			default:
 				prTxQue = qmDetermineStaTxQueue(prAdapter, prCurrentMsduInfo, &ucTC);
 				if (!prTxQue) {
-					DBGLOG(QM, INFO, "Drop the Packet for TxQue is NULL\n");
+					DBGLOG(QM, INFO, "Drop the Packet for no determined TxQue\n");
 					prTxQue = &rNotEnqueuedQue;
-					TX_INC_CNT(&prAdapter->rTxCtrl, TX_INACTIVE_STA_DROP);
+					TX_INC_CNT(prTxCtrl, TX_INACTIVE_STA_DROP);
 					QM_DBG_CNT_INC(prQM, QM_DBG_CNT_24);
 				}
 #if ARP_MONITER_ENABLE
@@ -1630,24 +1037,32 @@ P_MSDU_INFO_T qmEnqueueTxPackets(IN P_ADAPTER_T prAdapter, IN P_MSDU_INFO_T prMs
 				break;	/*default */
 			}	/* switch (prCurrentMsduInfo->ucStaRecIndex) */
 
-			if (prCurrentMsduInfo->eSrc == TX_PACKET_FORWARDING) {
-				DBGLOG(QM, TRACE, "Forward Pkt to STA[%u] BSS[%u]\n",
-						   prCurrentMsduInfo->ucStaRecIndex, prCurrentMsduInfo->ucBssIndex);
-
-				if (prTxQue && (prTxQue->u4NumElem >= prQM->u4MaxForwardBufferCount)) {
-					DBGLOG(QM, INFO,
-					       "Drop the Packet for full Tx queue (forwarding) Bss %u\n",
-						prCurrentMsduInfo->ucBssIndex);
+			if ((prTxQue != &rNotEnqueuedQue) &&
+			    (prCurrentMsduInfo->eSrc == TX_PACKET_FORWARDING)) {
+				if (prTxCtrl->i4PendingFwdFrameCount > prQM->u4MaxForwardBuffer) {
+					DBGLOG_LIMITED(QM, INFO,
+					       "Drop the Packet UP[%u] for full pending forwarding count (%u)\n",
+					       prCurrentMsduInfo->ucUserPriority, prQM->u4MaxForwardBuffer);
 					prTxQue = &rNotEnqueuedQue;
-					TX_INC_CNT(&prAdapter->rTxCtrl, TX_FORWARD_OVERFLOW_DROP);
+					TX_INC_CNT(prTxCtrl, TX_FORWARD_OVERFLOW_DROP);
+				} else if (prTxCtrl->i4PendingFwdFrameCount > prQM->u4MaxForwardBufferForLowUP &&
+					  prCurrentMsduInfo->ucUserPriority < 4) {
+					DBGLOG_LIMITED(QM, INFO,
+					       "Drop the low priority Packet UP[%u] for full pending forwarding count (%u)\n",
+					       prCurrentMsduInfo->ucUserPriority, prQM->u4MaxForwardBufferForLowUP);
+					prTxQue = &rNotEnqueuedQue;
+					TX_INC_CNT(prTxCtrl, TX_FORWARD_OVERFLOW_DROP);
+				} else {
+					DBGLOG(QM, LOUD, "Forward Packet to STA[%u] TC[%u]\n",
+					       prCurrentMsduInfo->ucStaRecIndex, ucTC);
 				}
 			}
 
 		} else {
-			DBGLOG(QM, TRACE, "Drop the Packet for inactive Bss %u\n", prCurrentMsduInfo->ucBssIndex);
+			DBGLOG(QM, INFO, "Drop the Packet for inactive BSS[%u]\n", prCurrentMsduInfo->ucBssIndex);
 			QM_DBG_CNT_INC(prQM, QM_DBG_CNT_31);
 			prTxQue = &rNotEnqueuedQue;
-			TX_INC_CNT(&prAdapter->rTxCtrl, TX_INACTIVE_BSS_DROP);
+			TX_INC_CNT(prTxCtrl, TX_INACTIVE_BSS_DROP);
 		}
 
 		/* 4 <3> Fill the MSDU_INFO for constructing HIF TX header */
@@ -1665,26 +1080,21 @@ P_MSDU_INFO_T qmEnqueueTxPackets(IN P_ADAPTER_T prAdapter, IN P_MSDU_INFO_T prMs
 		 * Record how many packages enqueue to TX during statistic intervals
 		 */
 		if (prTxQue != &rNotEnqueuedQue) {
+			DBGLOG(QM, LOUD, "Enqueue MSDU[0x%p] to STA[%u] TC[%u]\n",
+			       prCurrentMsduInfo, prCurrentMsduInfo->ucStaRecIndex, prCurrentMsduInfo->ucTC);
 			prQM->u4EnqueueCounter++;
 			/* how many page count this frame wanted */
 			prQM->au4QmTcWantedPageCounter[ucTC] += prCurrentMsduInfo->ucPageCount;
-		}
-#if QM_TC_RESOURCE_EMPTY_COUNTER
-		{
-			P_TX_CTRL_T prTxCtrl = &prAdapter->rTxCtrl;
 
+#if QM_TC_RESOURCE_EMPTY_COUNTER
 			if (prCurrentMsduInfo->ucPageCount > prTxCtrl->rTc.au2FreePageCount[ucTC])
 				prQM->au4QmTcResourceEmptyCounter[prCurrentMsduInfo->ucBssIndex][ucTC]++;
-
-		}
 #endif
-
 #if QM_FAST_TC_RESOURCE_CTRL && QM_ADAPTIVE_TC_RESOURCE_CTRL
-		if (prTxQue != &rNotEnqueuedQue) {
 			/* Check and trigger fast TC resource adjustment for queued packets */
 			qmCheckForFastTcResourceCtrl(prAdapter, ucTC);
-		}
 #endif
+		}
 
 #if QM_TEST_MODE
 		if (++prQM->u4PktCount == QM_TEST_TRIGGER_TX_COUNT) {
@@ -1692,7 +1102,6 @@ P_MSDU_INFO_T qmEnqueueTxPackets(IN P_ADAPTER_T prAdapter, IN P_MSDU_INFO_T prMs
 			qmTestCases(prAdapter);
 		}
 #endif
-
 	} while (prNextMsduInfo);
 
 	if (QUEUE_IS_NOT_EMPTY(&rNotEnqueuedQue)) {
@@ -1729,8 +1138,8 @@ VOID qmDetermineStaRecIndex(IN P_ADAPTER_T prAdapter, IN P_MSDU_INFO_T prMsduInf
 
 	ASSERT(prMsduInfo);
 
-	DBGLOG(QM, LOUD, "Msdu BSS Idx[%u] OpMode[%u] StaRecOfApExist[%u]\n",
-			  prMsduInfo->ucBssIndex, prBssInfo->eCurrentOPMode, prBssInfo->prStaRecOfAP ? TRUE : FALSE);
+	DBGLOG(QM, LOUD, "MSDU BSS[%u] OpMode[%u] StaRecOfApExist[%u]\n",
+	       prMsduInfo->ucBssIndex, prBssInfo->eCurrentOPMode, prBssInfo->prStaRecOfAP ? TRUE : FALSE);
 
 	switch (prBssInfo->eCurrentOPMode) {
 	case OP_MODE_IBSS:
@@ -1762,7 +1171,7 @@ VOID qmDetermineStaRecIndex(IN P_ADAPTER_T prAdapter, IN P_MSDU_INFO_T prMsduInf
 			prTempStaRec = prBssInfo->prStaRecOfAP;
 
 			DBGLOG(QM, LOUD,
-			       "StaOfAp Idx[%u] WIDX[%u] Valid[%u] TxAllowed[%u] InUse[%u] Type[%u]\n",
+			       "StaRecOfAP Idx[%u] WIDX[%u] Valid[%u] TxAllowed[%u] InUse[%u] Type[%u]\n",
 				prTempStaRec->ucIndex, prTempStaRec->ucWlanIndex,
 				prTempStaRec->fgIsValid, prTempStaRec->fgIsTxAllowed,
 				prTempStaRec->fgIsInUse, prTempStaRec->eStaType);
@@ -1796,7 +1205,7 @@ VOID qmDetermineStaRecIndex(IN P_ADAPTER_T prAdapter, IN P_MSDU_INFO_T prMsduInf
 
 	/* 4 <4> No STA found, Not BMCAST --> Indicate NOT_FOUND to FW */
 	prMsduInfo->ucStaRecIndex = STA_REC_INDEX_NOT_FOUND;
-	DBGLOG(QM, LOUD, "QM: TX with STA_REC_INDEX_NOT_FOUND\n");
+	DBGLOG(QM, LOUD, "TX with STA_REC_INDEX_NOT_FOUND\n");
 
 #if (QM_TEST_MODE && QM_TEST_FAIR_FORWARDING)
 	prMsduInfo->ucStaRecIndex = (UINT_8) prQM->u4CurrentStaRecIndexToEnqueue;
@@ -2184,7 +1593,7 @@ P_MSDU_INFO_T qmDequeueTxPackets(IN P_ADAPTER_T prAdapter, IN P_TX_TCQ_STATUS_T 
 						   (UINT_32) prTcqStatus->au2FreePageCount[i], u4MaxQuotaLimit);
 
 		/* The aggregate number of dequeued packets */
-		DBGLOG(QM, LOUD, "DQA)[%u](%lu)\n", i, rReturnedQue.u4NumElem);
+		DBGLOG(QM, LOUD, "DQA)[%u](%u)\n", i, rReturnedQue.u4NumElem);
 	}
 
 	/* TC5 (BMCAST or non-QoS packets) */
@@ -2996,7 +2405,6 @@ P_SW_RFB_T qmHandleRxPackets(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRfbList
 {
 
 #if CFG_RX_REORDERING_ENABLED
-	/* UINT_32 i; */
 	P_SW_RFB_T prCurrSwRfb;
 	P_SW_RFB_T prNextSwRfb;
 	P_HW_MAC_RX_DESC_T prRxStatus;
@@ -3005,8 +2413,10 @@ P_SW_RFB_T qmHandleRxPackets(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRfbList
 	PUINT_8 pucEthDestAddr;
 	BOOLEAN fgIsBMC, fgIsHTran;
 	BOOLEAN fgMicErr;
-
-	/* DbgPrint("QM: Enter qmHandleRxPackets()\n"); */
+#if CFG_SUPPORT_REPLAY_DETECTION
+	UINT_8 ucBssIndexRly = 0;
+	P_BSS_INFO_T prBssInfoRly = NULL;
+#endif
 
 	DEBUGFUNC("qmHandleRxPackets");
 
@@ -3055,12 +2465,12 @@ P_SW_RFB_T qmHandleRxPackets(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRfbList
 			if (prCurrSwRfb->prRxStatusGroup4 == NULL) {
 				prCurrSwRfb->eDst = RX_PKT_DESTINATION_NULL;
 				QUEUE_INSERT_TAIL(prReturnedQue, (P_QUE_ENTRY_T) prCurrSwRfb);
-				DBGLOG(RX, WARN,
-					"rxStatusGroup4 for data packet is NULL, drop this packet, and dump RXD and Packet\n");
-				DBGLOG_MEM8(RX, WARN, (PUINT_8) prRxStatus, sizeof(*prRxStatus));
+				DBGLOG(QM, ERROR,
+				       "H/W did Header Trans but prRxStatusGroup4 is NULL !!!\n");
+				DBGLOG_MEM8(QM, ERROR, (PUINT_8) prRxStatus, sizeof(*prRxStatus));
 				if (prCurrSwRfb->pvHeader)
-					DBGLOG_MEM8(RX, WARN, prCurrSwRfb->pvHeader,
-						prCurrSwRfb->u2PacketLen > 32 ? 32:prCurrSwRfb->u2PacketLen);
+					DBGLOG_MEM8(QM, ERROR, prCurrSwRfb->pvHeader,
+						    prCurrSwRfb->u2PacketLen > 32 ? 32 : prCurrSwRfb->u2PacketLen);
 				glGetRstReason(RST_GROUP4_NULL);
 #if CFG_CHIP_RESET_SUPPORT
 				glResetTrigger(prAdapter);
@@ -3077,14 +2487,12 @@ P_SW_RFB_T qmHandleRxPackets(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRfbList
 					    cnmGetStaRecByIndex(prAdapter, prCurrSwRfb->ucStaRecIdx);
 					DBGLOG(QM, TRACE,
 					       "Re-search the staRec = %d, mac = " MACSTR ", byteCnt= %d\n",
-						prCurrSwRfb->ucStaRecIdx,
-						MAC2STR(aucTaAddr), prRxStatus->u2RxByteCount);
+					       prCurrSwRfb->ucStaRecIdx, MAC2STR(aucTaAddr), prRxStatus->u2RxByteCount);
 				}
 
 				if (prCurrSwRfb->prStaRec == NULL) {
-					DBGLOG(QM, TRACE,
-					       "Mark NULL Packet,StaRec=NULL,wlanIdx:%d,but via Header Translation\n",
-						prRxStatus->ucWlanIdx);
+					DBGLOG(QM, TRACE, "Mark NULL the Packet for no STA_REC, wlanIdx=%d\n",
+					       prRxStatus->ucWlanIdx);
 					/* DBGLOG_MEM8(SW4, TRACE, (PUINT_8)prRxStatus, prRxStatus->u2RxByteCount); */
 					prCurrSwRfb->eDst = RX_PKT_DESTINATION_NULL;
 					QUEUE_INSERT_TAIL(prReturnedQue, (P_QUE_ENTRY_T) prCurrSwRfb);
@@ -3095,47 +2503,46 @@ P_SW_RFB_T qmHandleRxPackets(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRfbList
 				GLUE_SET_PKT_BSS_IDX(prCurrSwRfb->pvPacket,
 						     secGetBssIdxByWlanIdx(prAdapter, prCurrSwRfb->ucWlanIdx));
 			}
-			/* ASSERT(prAdapter->rWifiVar.arWtbl[prCurrSwRfb->ucWlanIdx].ucUsed); */
-			if (prAdapter->rRxCtrl.rFreeSwRfbList.u4NumElem
-			    > (CFG_RX_MAX_PKT_NUM - CFG_NUM_OF_QM_RX_PKT_NUM)) {
 
-				ucBssIndex = prCurrSwRfb->prStaRec->ucBssIndex;
-				prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
-				/* DBGLOG_MEM8(QM, TRACE,prCurrSwRfb->pvHeader, 16); */
-				/*  */
-
-				/* if ((OP_MODE_ACCESS_POINT != prBssInfo->eCurrentOPMode)) { */
-				/* fgIsBMC = HAL_RX_STATUS_IS_BC(prRxStatus) | HAL_RX_STATUS_IS_MC(prRxStatus); */
-				/* } */
-
-				if (IS_BSS_ACTIVE(prBssInfo)) {
-					if (OP_MODE_ACCESS_POINT == prBssInfo->eCurrentOPMode)
-						qmHandleRxPackets_AOSP_0;	/* OP_MODE_ACCESS_POINT */
-#if CFG_SUPPORT_PASSPOINT
-					else if (hs20IsFrameFilterEnabled(prAdapter, prBssInfo) &&
-						 hs20IsUnsecuredFrame(prAdapter, prBssInfo, prCurrSwRfb)) {
-						DBGLOG(QM, WARN,
-						       "Mark NULL the Packet for Dropped Packet %u\n", ucBssIndex);
-						prCurrSwRfb->eDst = RX_PKT_DESTINATION_NULL;
-						QUEUE_INSERT_TAIL(prReturnedQue, (P_QUE_ENTRY_T) prCurrSwRfb);
-						continue;
-					}
-#endif /* CFG_SUPPORT_PASSPOINT */
-				} else {
-					DBGLOG(QM, TRACE, "Mark NULL the Packet for inactive Bss %u\n", ucBssIndex);
-					prCurrSwRfb->eDst = RX_PKT_DESTINATION_NULL;
-					QUEUE_INSERT_TAIL(prReturnedQue, (P_QUE_ENTRY_T) prCurrSwRfb);
-					continue;
-				}
-
-			} else {
-				/* Dont not occupy other SW RFB */
-				DBGLOG(QM, TRACE, "Mark NULL the Packet for less Free Sw Rfb\n");
+			if (prCurrSwRfb->ucTid >= CFG_RX_MAX_BA_TID_NUM) {
+				DBGLOG(QM, ERROR, "TID from RXD = %d, out of range !!!\n", prCurrSwRfb->ucTid);
+				DBGLOG_MEM8(QM, ERROR, prCurrSwRfb->pucRecvBuff,
+					    HAL_RX_STATUS_GET_RX_BYTE_CNT(prRxStatus));
 				prCurrSwRfb->eDst = RX_PKT_DESTINATION_NULL;
 				QUEUE_INSERT_TAIL(prReturnedQue, (P_QUE_ENTRY_T) prCurrSwRfb);
 				continue;
 			}
 
+			ucBssIndex = prCurrSwRfb->prStaRec->ucBssIndex;
+			prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
+
+			if (!IS_BSS_ACTIVE(prBssInfo)) {
+				DBGLOG(QM, TRACE, "Mark NULL the Packet for inactive Bss %u\n", ucBssIndex);
+				prCurrSwRfb->eDst = RX_PKT_DESTINATION_NULL;
+				QUEUE_INSERT_TAIL(prReturnedQue, (P_QUE_ENTRY_T) prCurrSwRfb);
+				continue;
+			}
+
+			if (prBssInfo->eCurrentOPMode == OP_MODE_ACCESS_POINT) {
+				if (IS_BMCAST_MAC_ADDR(pucEthDestAddr)) {
+					prCurrSwRfb->eDst = RX_PKT_DESTINATION_HOST_WITH_FORWARD;
+				} else if (UNEQUAL_MAC_ADDR(prBssInfo->aucOwnMacAddr, pucEthDestAddr) &&
+					   bssGetClientByAddress(prBssInfo, pucEthDestAddr)) {
+					prCurrSwRfb->eDst = RX_PKT_DESTINATION_FORWARD;
+					/* TODO : need to check the dst mac is valid */
+					/* If src mac is invalid, the packet will be freed in fw */
+				}
+			}
+#if CFG_SUPPORT_PASSPOINT
+			else if (hs20IsFrameFilterEnabled(prAdapter, prBssInfo) &&
+				 hs20IsUnsecuredFrame(prAdapter, prBssInfo, prCurrSwRfb)) {
+				DBGLOG(QM, WARN,
+				       "Mark NULL the Packet for Dropped Packet %u\n", ucBssIndex);
+				prCurrSwRfb->eDst = RX_PKT_DESTINATION_NULL;
+				QUEUE_INSERT_TAIL(prReturnedQue, (P_QUE_ENTRY_T) prCurrSwRfb);
+				continue;
+			}
+#endif /* CFG_SUPPORT_PASSPOINT */
 		}
 #if CFG_SUPPORT_WAPI
 		/* Todo:: Move the data class error check here */
@@ -3156,6 +2563,30 @@ P_SW_RFB_T qmHandleRxPackets(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRfbList
 			}
 		}
 #endif
+
+#if CFG_SUPPORT_REPLAY_DETECTION
+		if (prCurrSwRfb->prStaRec) {
+			ucBssIndexRly = prCurrSwRfb->prStaRec->ucBssIndex;
+			prBssInfoRly = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndexRly);
+			if (!IS_BSS_ACTIVE(prBssInfoRly)) {
+				DBGLOG(QM, INFO,
+					"Mark NULL the Packet for inactive Bss %u\n",
+					ucBssIndexRly);
+				prCurrSwRfb->eDst = RX_PKT_DESTINATION_NULL;
+				QUEUE_INSERT_TAIL(prReturnedQue, (P_QUE_ENTRY_T) prCurrSwRfb);
+				continue;
+			}
+		}
+		if (fgIsBMC
+			&& prBssInfoRly
+			&& IS_BSS_AIS(prBssInfoRly)
+			&& qmHandleRxReplay(prAdapter, prCurrSwRfb)) {
+			prCurrSwRfb->eDst = RX_PKT_DESTINATION_NULL;
+			QUEUE_INSERT_TAIL(prReturnedQue, (P_QUE_ENTRY_T) prCurrSwRfb);
+			continue;
+		}
+#endif
+
 		if (prCurrSwRfb->fgReorderBuffer && !fgIsBMC && fgIsHTran) {
 			/* If this packet should dropped or indicated to the host immediately,
 			 *  it should be enqueued into the rReturnedQue with specific flags. If
@@ -3170,29 +2601,20 @@ P_SW_RFB_T qmHandleRxPackets(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRfbList
 									prCurrSwRfb->prStaRec) == TRUE)) {
 				P_RX_BA_ENTRY_T prReorderQueParm = NULL;
 
-				/* Invalid BA aggrement */
-				if (fgIsHTran) {
-					UINT_16 u2FrameCtrl = 0;
-
-					u2FrameCtrl =
-					    HAL_RX_STATUS_GET_FRAME_CTL_FIELD(prCurrSwRfb->prRxStatusGroup4);
-					/* Check FC type, if DATA, then no-reordering */
-					if ((u2FrameCtrl & MASK_FRAME_TYPE) == MAC_FRAME_DATA) {
-						DBGLOG(QM, TRACE,
-						       "FC [0x%04X], no-reordering...\n", u2FrameCtrl);
-					} else {
-						prReorderQueParm =
-						    ((prCurrSwRfb->
-						      prStaRec->aprRxReorderParamRefTbl)[prCurrSwRfb->ucTid]);
-					}
+				if (!fgIsBMC && fgIsHTran && RXM_IS_QOS_DATA_FRAME(
+				    HAL_RX_STATUS_GET_FRAME_CTL_FIELD(prCurrSwRfb->prRxStatusGroup4))) {
+					prReorderQueParm =
+					    ((prCurrSwRfb->prStaRec->aprRxReorderParamRefTbl)[prCurrSwRfb->ucTid]);
 				}
 
-				if (prReorderQueParm && prReorderQueParm->fgIsValid && !fgIsBMC)
+				if (prReorderQueParm && prReorderQueParm->fgIsValid) {
+					/* Only QoS Data frame with BA aggrement shall enter reordering buffer */
 					qmProcessPktWithReordering(prAdapter, prCurrSwRfb, prReturnedQue);
+				}
 				else
 					qmHandleRxPackets_AOSP_1;
 			} else {
-				DBGLOG(QM, WARN, "Mark NULL the Packet for class error or fgIsHTran (%d) is false\n", fgIsHTran);
+				DBGLOG(QM, TRACE, "Mark NULL the Packet for class error\n");
 				prCurrSwRfb->eDst = RX_PKT_DESTINATION_NULL;
 				QUEUE_INSERT_TAIL(prReturnedQue, (P_QUE_ENTRY_T) prCurrSwRfb);
 			}
@@ -3248,14 +2670,12 @@ VOID qmProcessPktWithReordering(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRfb,
 
 	P_STA_RECORD_T prStaRec;
 	P_HW_MAC_RX_DESC_T prRxStatus;
-	P_HW_MAC_RX_STS_GROUP_4_T prRxStatusGroup4 = NULL;
 	P_RX_BA_ENTRY_T prReorderQueParm;
 
 	UINT_32 u4SeqNo;
 	UINT_32 u4WinStart;
 	UINT_32 u4WinEnd;
 	P_QUE_T prReorderQue;
-	/* P_SW_RFB_T prReorderedSwRfb; */
 #if CFG_RX_BA_REORDERING_ENHANCEMENT
 	BOOLEAN fgIsIndependentPkt;
 #endif
@@ -3266,55 +2686,20 @@ VOID qmProcessPktWithReordering(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRfb,
 	ASSERT(prReturnedQue);
 	ASSERT(prSwRfb->prRxStatus);
 
-	/* Incorrect STA_REC index */
-	if (prSwRfb->ucStaRecIdx >= CFG_NUM_OF_STA_RECORD) {
-		prSwRfb->eDst = RX_PKT_DESTINATION_NULL;
-		QUEUE_INSERT_TAIL(prReturnedQue, (P_QUE_ENTRY_T) prSwRfb);
-		DBGLOG(QM, WARN, "Reordering for a NULL STA_REC, ucStaRecIdx = %d\n", prSwRfb->ucStaRecIdx);
-		authSendDeauthFrame(prAdapter,
-				    NULL, NULL, prSwRfb, REASON_CODE_CLASS_3_ERR, (PFN_TX_DONE_HANDLER) NULL);
-		/* ASSERT(0); */
-		return;
-	}
-
-	/* Check whether the STA_REC is activated */
+	/* We should have STA_REC here */
 	prStaRec = prSwRfb->prStaRec;
 	ASSERT(prStaRec);
+	ASSERT(prSwRfb->ucTid < CFG_RX_MAX_BA_TID_NUM);
 
 	prRxStatus = prSwRfb->prRxStatus;
-	prSwRfb->ucTid = (UINT_8) (HAL_RX_STATUS_GET_TID(prRxStatus));
-	/* prSwRfb->eDst = RX_PKT_DESTINATION_HOST; */
-
-#if 0
-	if (!(prStaRec->fgIsValid)) {
-		/* TODO: (Tehuang) Handle the Host-FW sync issue. */
-		prSwRfb->eDst = RX_PKT_DESTINATION_NULL;
-		QUEUE_INSERT_TAIL(prReturnedQue, (P_QUE_ENTRY_T) prSwRfb);
-		DBGLOG(QM, WARN, "Reordering for an invalid STA_REC\n");
-		/* ASSERT(0); */
-		return;
-	}
-#endif
 
 	/* Check whether the BA agreement exists */
 	prReorderQueParm = ((prStaRec->aprRxReorderParamRefTbl)[prSwRfb->ucTid]);
-	if (!prReorderQueParm || !(prReorderQueParm->fgIsValid)) {
-		/* TODO: (Tehuang) Handle the Host-FW sync issue. */
-		prSwRfb->eDst = RX_PKT_DESTINATION_HOST;
+	if (!prReorderQueParm || !(prReorderQueParm->fgIsValid)) { /* VHT single AMPDU */
+		DBGLOG(QM, INFO, "AMPDU from STA[%d] TID[%d] without BA agreement, no-reordering\n",
+		       prStaRec->ucIndex, prSwRfb->ucTid);
 		QUEUE_INSERT_TAIL(prReturnedQue, (P_QUE_ENTRY_T) prSwRfb);
-		DBGLOG(QM, TRACE, "Reordering for a NULL ReorderQueParm\n");
 		return;
-	}
-
-	prRxStatusGroup4 = prSwRfb->prRxStatusGroup4;
-	if (prRxStatusGroup4 == NULL) {
-		DBGLOG(QM, ERROR, "prRxStatusGroup4 is NULL !!!\n");
-		DBGLOG(QM, ERROR, "prSwRfb->pvHeader is 0x%p !!!\n", (PUINT_32) prSwRfb->pvHeader);
-		DBGLOG(QM, ERROR, "prSwRfb->u2PacketLen is %d !!!\n", prSwRfb->u2PacketLen);
-		DBGLOG(QM, ERROR, "========= START TO DUMP prSwRfb =========\n");
-		DBGLOG_MEM8(QM, ERROR, prSwRfb->pvHeader, prSwRfb->u2PacketLen);
-		DBGLOG(QM, ERROR, "========= END OF DUMP prSwRfb =========\n");
-		ASSERT(prRxStatusGroup4);
 	}
 
 #if CFG_RX_BA_REORDERING_ENHANCEMENT
@@ -3333,7 +2718,7 @@ VOID qmProcessPktWithReordering(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRfb,
 	}
 #endif
 
-	prSwRfb->u2SSN = HAL_RX_STATUS_GET_SEQFrag_NUM(prRxStatusGroup4) >> RX_STATUS_SEQ_NUM_OFFSET;
+	prSwRfb->u2SSN = HAL_RX_STATUS_GET_SEQFrag_NUM(prSwRfb->prRxStatusGroup4) >> RX_STATUS_SEQ_NUM_OFFSET;
 
 	/* Start to reorder packets */
 	u4SeqNo = (UINT_32) (prSwRfb->u2SSN);
@@ -3357,7 +2742,7 @@ VOID qmProcessPktWithReordering(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRfb,
 #if QM_RX_WIN_SSN_AUTO_ADVANCING
 		if (prReorderQueParm->fgIsWaitingForPktWithSsn) {
 			/* Let the first received packet pass the reorder check */
-			DBGLOG(QM, LOUD, "QM:(A)[%d](%ld){%ld,%ld}\n", prSwRfb->ucTid, u4SeqNo, u4WinStart, u4WinEnd);
+			DBGLOG(QM, LOUD, "QM:(A)[%hhu](%u){%u,%u}\n", prSwRfb->ucTid, u4SeqNo, u4WinStart, u4WinEnd);
 
 			prReorderQueParm->u2WinStart = (UINT_16) u4SeqNo;
 			prReorderQueParm->u2WinEnd =
@@ -3494,11 +2879,11 @@ VOID qmProcessBarFrame(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRfb, OUT P_QU
 		prReorderQueParm->u2WinEnd =
 		    ((prReorderQueParm->u2WinStart) + (prReorderQueParm->u2WinSize) - 1) % MAX_SEQ_NO_COUNT;
 		DBGLOG(QM, TRACE,
-		       "QM:(BAR)[%d](%ld){%d,%d}\n", prSwRfb->ucTid, u4SSN,
+		       "QM:(BAR)[%hhu](%u){%hu,%hu}\n", prSwRfb->ucTid, u4SSN,
 			prReorderQueParm->u2WinStart, prReorderQueParm->u2WinEnd);
 		qmPopOutDueToFallAhead(prAdapter, prReorderQueParm, prReturnedQue);
 	} else {
-		DBGLOG(QM, TRACE, "QM:(BAR)(%d)(%ld){%ld,%ld}\n", prSwRfb->ucTid, u4SSN, u4WinStart, u4WinEnd);
+		DBGLOG(QM, TRACE, "QM:(BAR)(%hhu)(%u){%u,%u}\n", prSwRfb->ucTid, u4SSN, u4WinStart, u4WinEnd);
 	}
 }
 
@@ -4273,6 +3658,7 @@ VOID qmInsertNoNeedWaitPkt(IN P_SW_RFB_T prSwRfb, IN ENUM_NO_NEED_WATIT_DROP_REA
 	if (!(prRxBaEntry) || !(prRxBaEntry->fgIsValid)) {
 		DBGLOG(QM, WARN, "qmInsertNoNeedWaitPkt for a NULL ReorderQueParm, SSN:[%u], DropReason:(%d)\n",
 			prSwRfb->u2SSN, eDropReason);
+		kalMemFree(prNoNeedWaitPkt, VIR_MEM_TYPE, sizeof(NO_NEED_WAIT_PKT_T));
 		return;
 	}
 
@@ -5412,7 +4798,7 @@ qmGetFrameAction(IN P_ADAPTER_T prAdapter, IN UINT_8 ucBssIndex,
 	DEBUGFUNC("qmGetFrameAction");
 
 	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
-	prStaRec = QM_GET_STA_REC_PTR_FROM_INDEX(prAdapter, ucStaRecIdx);
+	prStaRec = (ucStaRecIdx < CFG_STA_REC_NUM) ? &prAdapter->arStaRec[ucStaRecIdx] : NULL;
 
 	do {
 		/* 4 <1> Tx, if FORCE_TX is set */
@@ -5442,7 +4828,7 @@ qmGetFrameAction(IN P_ADAPTER_T prAdapter, IN UINT_8 ucBssIndex,
 				    prWifiVar->ucCmdRsvResource + QM_MGMT_QUEUED_THRESHOLD;
 
 				/* 4 <3.2.1> Tx, if resource is enough */
-				if (u2FreeResource > ucReqResource) {
+				if (u2FreeResource >= ucReqResource) {
 					eFrameAction = FRAME_ACTION_TX_PKT;
 					break;
 				}
@@ -5456,28 +4842,28 @@ qmGetFrameAction(IN P_ADAPTER_T prAdapter, IN UINT_8 ucBssIndex,
 		}
 		/* 4 <4> Queue, if BSS is absent */
 		if (prBssInfo->fgIsNetAbsent) {
-			DBGLOG(QM, TRACE, "Queue packets (BSS[%u] Absent)\n", prBssInfo->ucBssIndex);
+			DBGLOG(QM, INFO, "Queue packets (BSS[%u] Absent)\n", prBssInfo->ucBssIndex);
 			eFrameAction = FRAME_ACTION_QUEUE_PKT;
 			break;
 		}
 
+		/* <5> Reserve resource for CMD & 1X */
+		if (eFrameType == FRAME_TYPE_MMPDU) {
+			ucReqResource = nicTxGetPageCount(u2FrameLength, FALSE) + prWifiVar->ucCmdRsvResource;
+
+			if (u2FreeResource < ucReqResource) {
+				eFrameAction = FRAME_ACTION_QUEUE_PKT;
+				DBGLOG(QM, INFO, "Queue MGMT (MSDU[0x%p] Req/Rsv/Free[%u/%u/%u])\n",
+				       prMsduInfo,
+				       nicTxGetPageCount(u2FrameLength, FALSE),
+				       prWifiVar->ucCmdRsvResource, u2FreeResource);
+			}
+		}
 	} while (FALSE);
 
-	/* <5> Resource CHECK! */
-	/* <5.1> Reserve resource for CMD & 1X */
-	if (eFrameType == FRAME_TYPE_MMPDU) {
-		ucReqResource = nicTxGetPageCount(u2FrameLength, FALSE) + prWifiVar->ucCmdRsvResource;
-
-		if (u2FreeResource < ucReqResource) {
-			eFrameAction = FRAME_ACTION_QUEUE_PKT;
-			DBGLOG(QM, INFO, "Queue MGMT (MSDU[0x%p] Req/Rsv/Free[%u/%u/%u])\n",
-					  prMsduInfo,
-					  nicTxGetPageCount(u2FrameLength, FALSE),
-					  prWifiVar->ucCmdRsvResource, u2FreeResource);
-		}
-
-		/* <6> Timeout check! */
 #if CFG_ENABLE_PKT_LIFETIME_PROFILE
+	/* <6> Timeout check! */
+	if (eFrameType == FRAME_TYPE_MMPDU) {
 		if ((eFrameAction == FRAME_ACTION_QUEUE_PKT) && prMsduInfo) {
 			OS_SYSTIME rCurrentTime, rEnqTime;
 
@@ -5488,11 +4874,11 @@ qmGetFrameAction(IN P_ADAPTER_T prAdapter, IN UINT_8 ucBssIndex,
 					      MSEC_TO_SYSTIME(prWifiVar->u4MgmtQueueDelayTimeout))) {
 				eFrameAction = FRAME_ACTION_DROP_PKT;
 				DBGLOG(QM, INFO, "Drop MGMT (MSDU[0x%p] timeout[%ums])\n",
-						  prMsduInfo, prWifiVar->u4MgmtQueueDelayTimeout);
+				       prMsduInfo, prWifiVar->u4MgmtQueueDelayTimeout);
 			}
 		}
-#endif
 	}
+#endif
 
 	return eFrameAction;
 }
@@ -5761,6 +5147,10 @@ VOID qmDumpQueueStatus(IN P_ADAPTER_T prAdapter)
 	P_GLUE_INFO_T prGlueInfo;
 	UINT_32 i, u4TotalBufferCount, u4TotalPageCount;
 	UINT_32 u4CurBufferCount, u4CurPageCount;
+	PUINT_8 pucMemHandle;
+	P_MSDU_INFO_T prMsduInfo = NULL;
+	QUE_T rNotReturnedQue;
+	P_QUE_T prNotReturnedQue = &rNotReturnedQue;
 
 	DEBUGFUNC(("%s", __func__));
 
@@ -5772,7 +5162,7 @@ VOID qmDumpQueueStatus(IN P_ADAPTER_T prAdapter)
 	u4CurBufferCount = 0;
 	u4CurPageCount = 0;
 
-	DBGLOG(SW4, INFO, "\n------<Dump QUEUE Status>------\n");
+	DBGLOG(SW4, INFO, "------<Dump QUEUE Status>------\n");
 
 	for (i = TC0_INDEX; i < TC_NUM; i++) {
 		DBGLOG(SW4, INFO, "TC%u ResCount: Max[%02u/%03u] Free[%02u/%03u] PreUsed[%03u]\n",
@@ -5849,7 +5239,47 @@ VOID qmDumpQueueStatus(IN P_ADAPTER_T prAdapter)
 			   prAdapter->rTxCtrl.rFreeMsduInfoList.u4NumElem, CFG_TX_MAX_PKT_NUM,
 			   prAdapter->rTxCtrl.rTxMgmtTxingQueue.u4NumElem);
 
-	DBGLOG(SW4, INFO, "---------------------------------\n\n");
+	DBGLOG(SW4, INFO, "---------------------------------\n");
+	pucMemHandle = prTxCtrl->pucTxCached;
+	QUEUE_INITIALIZE(prNotReturnedQue);
+	for (i = 0; i < CFG_TX_MAX_PKT_NUM; i++) {
+		P_MSDU_INFO_T prFreeMsduInfo = NULL;
+
+		prMsduInfo = (P_MSDU_INFO_T) pucMemHandle;
+		prFreeMsduInfo = (P_MSDU_INFO_T)QUEUE_GET_HEAD(&prAdapter->rTxCtrl.rFreeMsduInfoList);
+		while (prFreeMsduInfo && prFreeMsduInfo != prMsduInfo)
+			prFreeMsduInfo = (P_MSDU_INFO_T)QUEUE_GET_NEXT_ENTRY(&prFreeMsduInfo->rQueEntry);
+		if (!prFreeMsduInfo)
+			QUEUE_INSERT_TAIL(prNotReturnedQue, &prMsduInfo->rQueEntry);
+		pucMemHandle += ALIGN_4(sizeof(MSDU_INFO_T));
+	}
+	DBGLOG(SW4, INFO, "not returned MSDU queue length: %u\n", prNotReturnedQue->u4NumElem);
+	prMsduInfo = (P_MSDU_INFO_T)QUEUE_GET_HEAD(prNotReturnedQue);
+	while (prMsduInfo) {
+		P_MSDU_INFO_T prMsduInfo1 = NULL, prMsduInfo2 = NULL, prMsduInfo3 = NULL;
+
+		prMsduInfo1 = (P_MSDU_INFO_T)QUEUE_GET_NEXT_ENTRY(&prMsduInfo->rQueEntry);
+		if (!prMsduInfo1) {
+			DBGLOG(SW4, INFO, "Alloc Func:%s\n", prMsduInfo->pucAllocFunc);
+			break;
+		}
+		prMsduInfo2 = (P_MSDU_INFO_T)QUEUE_GET_NEXT_ENTRY(&prMsduInfo1->rQueEntry);
+		if (!prMsduInfo2) {
+			DBGLOG(SW4, INFO, "Alloc Func:%s; %s\n",
+				prMsduInfo->pucAllocFunc, prMsduInfo1->pucAllocFunc);
+			break;
+		}
+		prMsduInfo3 = (P_MSDU_INFO_T)QUEUE_GET_NEXT_ENTRY(&prMsduInfo2->rQueEntry);
+		if (!prMsduInfo3) {
+			DBGLOG(SW4, INFO, "Alloc Func:%s; %s; %s\n", prMsduInfo->pucAllocFunc,
+				prMsduInfo1->pucAllocFunc, prMsduInfo2->pucAllocFunc);
+			break;
+		}
+		DBGLOG(SW4, INFO, "Alloc Func:%s; %s; %s; %s\n", prMsduInfo->pucAllocFunc,
+			prMsduInfo1->pucAllocFunc, prMsduInfo2->pucAllocFunc, prMsduInfo3->pucAllocFunc);
+		prMsduInfo = (P_MSDU_INFO_T)QUEUE_GET_NEXT_ENTRY(&prMsduInfo3->rQueEntry);
+	}
+	DBGLOG(SW4, INFO, "---------------------------------\n");
 }
 
 #if CFG_M0VE_BA_TO_DRIVER
@@ -6249,6 +5679,7 @@ mqmRxModifyBaEntryStatus(IN P_ADAPTER_T prAdapter, IN P_RX_BA_ENTRY_T prRxBaEntr
 
 		wlanoidResetBAScoreboard(prAdapter, prCmdBody, sizeof(CMD_RESET_BA_SCOREBOARD_T));
 
+		cnmMemFree(prAdapter, prCmdBody);
 	}
 
 	DBGLOG(QM, WARN, "[Puff]QM: (RX_BA) [STA=%d TID=%d] status from %d to %d\n",
@@ -6657,8 +6088,6 @@ VOID qmDetectArpNoResponse(P_ADAPTER_T prAdapter, P_MSDU_INFO_T prMsduInfo)
 		arpMoniter++;
 		if (arpMoniter > 20) {
 			DBGLOG(INIT, WARN, "IOT Critical issue, arp no resp, check AP!\n");
-			if (prAdapter && prAdapter->prAisBssInfo)
-				prAdapter->prAisBssInfo->u2DeauthReason = BEACON_TIMEOUT_DUE_2_APR_NO_RESPONSE;
 			aisBssBeaconTimeout(prAdapter);
 			arpMoniter = 0;
 			kalMemZero(apIp, sizeof(apIp));
@@ -6798,3 +6227,127 @@ VOID qmResetArpDetect(VOID)
 	kalMemZero(gatewayIp, sizeof(gatewayIp));
 }
 #endif
+
+#ifdef CFG_SUPPORT_REPLAY_DETECTION
+/* To change PN number to UINT64 */
+#define CCMPTSCPNNUM	6
+BOOLEAN qmRxPNtoU64(PUINT_8 pucPN, UINT_8 uPNNum, PUINT_64 pu8Rets)
+{
+	UINT_8 ucCount = 0;
+	UINT_64 u8Data = 0;
+
+	if (!pu8Rets) {
+		DBGLOG(QM, ERROR, "Please input valid pu8Rets\n");
+		return FALSE;
+	}
+
+	if (uPNNum > CCMPTSCPNNUM) {
+		DBGLOG(QM, ERROR, "Please input valid uPNNum:%d\n", uPNNum);
+		return FALSE;
+	}
+
+	*pu8Rets = 0;
+	for (; ucCount < uPNNum; ucCount++) {
+		u8Data = pucPN[ucCount] << 8*ucCount;
+		*pu8Rets +=  u8Data;
+	}
+	return TRUE;
+}
+
+/* To check PN/TSC between RxStatus and local record. return TRUE if PNS is not bigger than PNT */
+BOOLEAN qmRxDetectReplay(PUINT_8 pucPNS, PUINT_8 pucPNT)
+{
+	UINT_64 u8RxNum = 0;
+	UINT_64 u8LocalRec = 0;
+
+	if (!pucPNS || !pucPNT) {
+		DBGLOG(QM, ERROR, "Please input valid PNS:%p and PNT:%p\n", pucPNS, pucPNT);
+		return TRUE;
+	}
+
+	if (!qmRxPNtoU64(pucPNS, CCMPTSCPNNUM, &u8RxNum)
+		|| !qmRxPNtoU64(pucPNT, CCMPTSCPNNUM, &u8LocalRec)) {
+		DBGLOG(QM, ERROR, "PN2U64 failed\n");
+		return TRUE;
+	}
+	/* PN overflow ? */
+	return !(u8RxNum > u8LocalRec);
+}
+
+/* TO filter broadcast and multicast data packet replay issue. */
+BOOLEAN qmHandleRxReplay(P_ADAPTER_T prAdapter, P_SW_RFB_T prSwRfb)
+{
+	PUINT_8 pucPN = NULL;
+	UINT_8 ucKeyID = 0;				/* 0~4 */
+	UINT_8 ucSecMode = CIPHER_SUITE_NONE;		/* CIPHER_SUITE_NONE~CIPHER_SUITE_GCMP */
+	P_GLUE_INFO_T prGlueInfo = NULL;
+	P_GL_WPA_INFO_T prWpaInfo = NULL;
+	struct GL_DETECT_REPLAY_INFO *prDetRplyInfo = NULL;
+	P_HW_MAC_RX_DESC_T prRxStatus = NULL;
+
+	if (!prAdapter)
+		return TRUE;
+	if (prSwRfb->u2PacketLen <= ETHER_HEADER_LEN)
+		return TRUE;
+
+	if (!(prSwRfb->ucGroupVLD & BIT(RX_GROUP_VLD_1))) {
+		DBGLOG_LIMITED(QM, TRACE, "Group 1 invalid\n");
+		return FALSE;
+	}
+
+	/* BMC only need check CCMP and TKIP Cipher suite */
+	prRxStatus = prSwRfb->prRxStatus;
+	ucSecMode = HAL_RX_STATUS_GET_SEC_MODE(prRxStatus);
+
+	prGlueInfo = prAdapter->prGlueInfo;
+	prWpaInfo = &prGlueInfo->rWpaInfo;
+
+	if (ucSecMode != CIPHER_SUITE_CCMP && ucSecMode != CIPHER_SUITE_TKIP) {
+		DBGLOG_LIMITED(QM, LOUD, "SecMode: %d and CipherGroup: %d, no need check replay\n",
+			       ucSecMode, prWpaInfo->u4CipherGroup);
+		return FALSE;
+	}
+
+	ucKeyID = HAL_RX_STATUS_GET_KEY_ID(prRxStatus);
+	if (ucKeyID >= MAX_KEY_NUM) {
+		DBGLOG(QM, ERROR, "KeyID: %d error\n", ucKeyID);
+		return TRUE;
+	}
+
+	prDetRplyInfo = &prGlueInfo->prDetRplyInfo;
+	/* TODO : Need check fw rekey while fw rekey event. */
+	if (ucKeyID != prDetRplyInfo->ucCurKeyId) {
+		DBGLOG(QM, TRACE,
+		       "use last keyID while detect replay information.(0x%x->0x%x)\n",
+		       prDetRplyInfo->ucCurKeyId, ucKeyID);
+		ucKeyID = prDetRplyInfo->ucCurKeyId;
+	}
+
+	if (prDetRplyInfo->arReplayPNInfo[ucKeyID].fgFirstPkt) {
+		prDetRplyInfo->arReplayPNInfo[ucKeyID].fgFirstPkt = FALSE;
+		HAL_RX_STATUS_GET_PN(prSwRfb->prRxStatusGroup1, prDetRplyInfo->arReplayPNInfo[ucKeyID].auPN);
+		DBGLOG(QM, INFO,
+		       "First check packet. Key ID:0x%x\n", ucKeyID);
+		return FALSE;
+	}
+
+	pucPN = prSwRfb->prRxStatusGroup1->aucPN;
+	DBGLOG_LIMITED(QM, LOUD,
+		       "BC packet 0x%x:0x%x:0x%x:0x%x:0x%x:0x%x--0x%x:0x%x:0x%x:0x%x:0x%x:0x%x\n",
+		       pucPN[0], pucPN[1], pucPN[2], pucPN[3], pucPN[4], pucPN[5],
+		       prDetRplyInfo->arReplayPNInfo[ucKeyID].auPN[0],
+		       prDetRplyInfo->arReplayPNInfo[ucKeyID].auPN[1],
+		       prDetRplyInfo->arReplayPNInfo[ucKeyID].auPN[2],
+		       prDetRplyInfo->arReplayPNInfo[ucKeyID].auPN[3],
+		       prDetRplyInfo->arReplayPNInfo[ucKeyID].auPN[4],
+		       prDetRplyInfo->arReplayPNInfo[ucKeyID].auPN[5]);
+	if (qmRxDetectReplay(pucPN, prDetRplyInfo->arReplayPNInfo[ucKeyID].auPN)) {
+		DBGLOG_LIMITED(QM, WARN, "Drop BC replay packet!\n");
+		return TRUE;
+	}
+
+	HAL_RX_STATUS_GET_PN(prSwRfb->prRxStatusGroup1, prDetRplyInfo->arReplayPNInfo[ucKeyID].auPN);
+	return FALSE;
+}
+#endif
+

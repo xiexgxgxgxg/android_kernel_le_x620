@@ -16,7 +16,6 @@
 
 obj-$(CONFIG_MTK_FB) += mtkfb_console.o		\
 			disp_assert_layer.o	\
-			mtkfb.o			\
 			mtkfb_vsync.o		\
 			debug.o			\
 			primary_display.o	\
@@ -37,8 +36,6 @@ obj-$(CONFIG_MTK_FB) += mtkfb_console.o		\
 #ifneq ($(CONFIG_MTK_FB), y) # already in video/common/
 #obj-y += mtkfb_dummy.o
 #endif
-
-obj-$(CONFIG_MTK_KCAL_CTRL) += mtk_kcal_ctrl.o
 
 ccflags-y += -I$(srctree)/drivers/misc/mediatek/video/include/     \
              -I$(srctree)/drivers/misc/mediatek/video/common/   \

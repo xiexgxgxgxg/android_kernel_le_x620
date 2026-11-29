@@ -42,11 +42,7 @@ endif
 #    ccflags-y += -D_HIF_SDIO=1
 #endif
 
-ifeq ($(CONFIG_MTK_PASSPOINT_R1_SUPPORT), y)
-    ccflags-y += -DCFG_SUPPORT_PASSPOINT=1
-    ccflags-y += -DCFG_HS20_DEBUG=1
-    ccflags-y += -DCFG_ENABLE_GTK_FRAME_FILTER=1
-else ifeq ($(CONFIG_MTK_PASSPOINT_R2_SUPPORT), y)
+ifeq ($(CONFIG_MTK_PASSPOINT_R2_SUPPORT), y)
     ccflags-y += -DCFG_SUPPORT_PASSPOINT=1
     ccflags-y += -DCFG_HS20_DEBUG=1
     ccflags-y += -DCFG_ENABLE_GTK_FRAME_FILTER=1
@@ -91,6 +87,7 @@ COMMON_DIR  := common/
 OS_DIR      := os/linux/
 NIC_DIR     := nic/
 MGMT_DIR    := mgmt/
+FWCFG_DIR   := $(srctree)/drivers/misc/mediatek/connectivity/wlan/gen3/$(MTK_PROJECT)/
 
 ifeq ($(WLAN_CHIP_ID), MT6797)
 HIF_DIR     := os/linux/hif/ahb_sdioLike/
@@ -164,7 +161,7 @@ MGMT_OBJS += $(MGMT_DIR)stats.o
 
 COMMON_OBJS += $(COMMON_DIR)wlan_p2p.o
 
-#NIC_OBJS += $(NIC_DIR)p2p_nic.o
+NIC_OBJS += $(NIC_DIR)p2p_nic.o
 
 OS_OBJS += $(OS_DIR)gl_p2p.o \
            $(OS_DIR)gl_p2p_cfg80211.o \
@@ -199,6 +196,24 @@ else
 HIF_OBJS += $(HIF_DIR)sdio.o
 endif
 
+# ---------------------------------------------------
+# FW customization
+# ---------------------------------------------------
+FW_CUSTOMIZATION = y
+ifeq ($(FW_CUSTOMIZATION), y)
+ifneq ($(wildcard $(FWCFG_DIR)fw_config.c),)
+	COMMON_OBJS += $(MTK_PROJECT)/fw_config.o
+endif
+	COMMON_OBJS += $(COMMON_DIR)fwcfg.o
+	ccflags-y += -DFW_CFG_SUPPORT
+ifeq ($(TARGET_BUILD_VARIANT), eng)
+    ccflags-y += -DENABLED_IN_ENGUSERDEBUG
+endif
+ifeq ($(TARGET_BUILD_VARIANT), userdebug)
+    ccflags-y += -DENABLED_IN_ENGUSERDEBUG
+endif
+endif
+# ---------------------------------------------------
 
 $(MODULE_NAME)-objs  += $(COMMON_OBJS)
 $(MODULE_NAME)-objs  += $(NIC_OBJS)

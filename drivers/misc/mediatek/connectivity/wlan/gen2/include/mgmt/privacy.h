@@ -1,82 +1,14 @@
 /*
-** Id: //Department/DaVinci/BRANCHES/MT6620_WIFI_DRIVER_V2_3/include/mgmt/privacy.h#1
-*/
-
-/*! \file   privacy.h
-    \brief This file contains the function declaration for privacy.c.
-*/
-
-/*
-** Log: privacy.h
- *
- * 07 24 2010 wh.su
- *
- * .support the Wi-Fi RSN
- *
- * 07 08 2010 cp.wu
- *
- * [WPD00003833] [MT6620 and MT5931] Driver migration - move to new repository.
- *
- * 06 21 2010 wh.su
- * [WPD00003840][MT6620 5931] Security migration
- * modify some code for concurrent network.
- *
- * 06 19 2010 wh.su
- * [WPD00003840][MT6620 5931] Security migration
- * consdier the concurrent network setting.
- *
- * 06 18 2010 wh.su
- * [WPD00003840][MT6620 5931] Security migration
- * migration the security related function from firmware.
- *
- * 03 01 2010 wh.su
- * [BORA00000605][WIFISYS] Phase3 Integration
- * Refine the variable and parameter for security.
- *
- * 02 25 2010 wh.su
- * [BORA00000626][MT6620] Refine the remove key flow for WHQL testing
- * For support the WHQL test, do the remove key code refine.
- *
- * Dec 10 2009 mtk01088
- * [BORA00000476] [Wi-Fi][firmware] Add the security module initialize code
- * change the cmd return type
- *
- * Dec 8 2009 mtk01088
- * [BORA00000476] [Wi-Fi][firmware] Add the security module initialize code
- * adding the function declaration for auth mode and encryption status setting from build connection command
- *
- * Dec 7 2009 mtk01088
- * [BORA00000476] [Wi-Fi][firmware] Add the security module initialize code
- * adding the function declaration for wapi
- *
- * Dec 7 2009 mtk01088
- * [BORA00000476] [Wi-Fi][firmware] Add the security module initialize code
- * adding the tx done callback handle function
- *
- * Dec 7 2009 mtk01088
- * [BORA00000476] [Wi-Fi][firmware] Add the security module initialize code
- * adding the function declaration for mac header privacy bit setting
- *
- * Dec 4 2009 mtk01088
- * [BORA00000476] [Wi-Fi][firmware] Add the security module initialize code
- * adding the structure for parsing the EAPoL frame
- *
- * Dec 3 2009 mtk01088
- * [BORA00000476] [Wi-Fi][firmware] Add the security module initialize code
- * adjust the class error function parameter
- *
- * Dec 1 2009 mtk01088
- * [BORA00000476] [Wi-Fi][firmware] Add the security module initialize code
- * adding some security function declaration
- *
- * Nov 19 2009 mtk01088
- * [BORA00000476] [Wi-Fi][firmware] Add the security module initialize code
- * adding the ap selection structure
- *
- * Nov 18 2009 mtk01088
- * [BORA00000476] [Wi-Fi][firmware] Add the security module initialize code
- *
-**
+* Copyright (C) 2016 MediaTek Inc.
+*
+* This program is free software; you can redistribute it and/or modify
+* it under the terms of the GNU General Public License version 2 as
+* published by the Free Software Foundation.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+* See http://www.gnu.org/licenses/gpl-2.0.html for more details.
 */
 
 #ifndef _PRIVACY_H
@@ -171,6 +103,23 @@ typedef struct _PMKID_ENTRY_T {
 } PMKID_ENTRY_T, *P_PMKID_ENTRY_T;
 #endif
 
+enum ENUM_EAPOL_KEY_TYPE_T {
+	EAPOL_KEY_NOT_KEY = 0,
+	EAPOL_KEY_1_OF_4  = 1,
+	EAPOL_KEY_2_OF_4  = 2,
+	EAPOL_KEY_3_OF_4  = 3,
+	EAPOL_KEY_4_OF_4  = 4,
+	EAPOL_KEY_1_OF_2  = 5,
+	EAPOL_KEY_2_OF_2  = 6,
+};
+
+enum ENUM_KEY_ACTION_TYPE_T {
+	SEC_DROP_KEY_COMMAND  = 0,
+	SEC_QUEUE_KEY_COMMAND = 1,
+	SEC_TX_KEY_COMMAND    = 2,
+	SEC_ACTION_KEY_NUM
+};
+
 /*******************************************************************************
 *                            P U B L I C   D A T A
 ********************************************************************************
@@ -221,6 +170,15 @@ BOOLEAN secRsnKeyHandshakeEnabled(IN P_ADAPTER_T prAdapter);
 BOOLEAN secTransmitKeyExist(IN P_ADAPTER_T prAdapter, IN P_STA_RECORD_T prSta);
 
 BOOLEAN secEnabledInAis(IN P_ADAPTER_T prAdapter);
+
+BOOLEAN secWpaEnabledInAis(IN P_ADAPTER_T prAdapter);
+
+enum ENUM_EAPOL_KEY_TYPE_T secGetEapolKeyType(PUINT_8 pucPacket);
+
+VOID secHandleTxStatus(ADAPTER_T *prAdapter, UINT_8 *pucEvtBuf);
+
+VOID secHandleRxEapolPacket(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prRetSwRfb,
+		IN P_STA_RECORD_T prStaRec);
 
 /*******************************************************************************
 *                              F U N C T I O N S
