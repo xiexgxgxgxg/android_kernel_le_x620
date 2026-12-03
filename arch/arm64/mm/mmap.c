@@ -38,10 +38,6 @@
 
 extern int mmap_rnd_bits;
 extern int mmap_rnd_compat_bits;
-static inline unsigned long get_random_long(void)
-{
-	return ((unsigned long)get_random_int() << 32) | get_random_int();
-}
 
 static int mmap_is_legacy(void)
 {
