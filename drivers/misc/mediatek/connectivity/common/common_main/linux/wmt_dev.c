@@ -50,6 +50,7 @@
 #include <linux/fb.h>
 #endif
 #include <linux/proc_fs.h>
+#include <linux/string.h>
 #include <mtk_wcn_cmb_stub.h>
 #include "osal_typedef.h"
 #include "osal.h"
@@ -418,18 +419,31 @@ INT32 wmt_dev_rx_timeout(P_OSAL_EVENT pEvent)
 }
 
 /* TODO: [ChangeFeature][George] refine this function name for general filesystem read operation, not patch only. */
+/* Old launchers pass this absolute prefix, while firmware_class takes a name. */
+static const char *wmt_firmware_name(const char *path)
+{
+	static const char prefix[] = "/system/etc/firmware/";
+
+	if (!strncmp(path, prefix, sizeof(prefix) - 1)) {
+		path += sizeof(prefix) - 1;
+		while (*path == '/')
+			path++;
+	}
+	return path;
+}
+
 INT32 wmt_dev_patch_get(PUINT8 pPatchName, osal_firmware **ppPatch)
 {
 	INT32 iRet = -1;
 	osal_firmware *fw = NULL;
 
-	if (!ppPatch) {
+	if (!pPatchName || !ppPatch) {
 		WMT_ERR_FUNC("invalid ppBufptr!\n");
 		return -1;
 	}
 	*ppPatch = NULL;
 	do {
-		iRet = request_firmware((const struct firmware **)&fw, pPatchName, NULL);
+		iRet = request_firmware((const struct firmware **)&fw, wmt_firmware_name(pPatchName), NULL);
 		if (iRet == -EAGAIN) {
 			WMT_ERR_FUNC("failed to open or read!(%s), retry again!\n", pPatchName);
 			osal_sleep_ms(100);
@@ -475,7 +489,7 @@ MTK_WCN_BOOL wmt_dev_is_file_exist(PUINT8 pFileName)
 		return MTK_WCN_BOOL_FALSE;
 	}
 
-	iRet = request_firmware((const struct firmware **)&fw, pFileName, NULL);
+	iRet = request_firmware((const struct firmware **)&fw, wmt_firmware_name(pFileName), NULL);
 	if (iRet != 0) {
 		WMT_ERR_FUNC("failed to open or read!(%s)\n", pFileName);
 		return MTK_WCN_BOOL_FALSE;
