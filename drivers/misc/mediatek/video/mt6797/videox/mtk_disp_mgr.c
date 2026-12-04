@@ -1364,6 +1364,69 @@ int disp_mgr_get_session_info(disp_session_info *info)
 }
 
 
+/* The stock X620 HWC uses the 80-byte record without the density field. */
+struct x620_legacy_session_info {
+	u32 session_id;
+	u32 max_layer_num;
+	u32 is_hw_vsync_available;
+	u32 display_type;
+	u32 display_width;
+	u32 display_height;
+	u32 display_format;
+	u32 display_mode;
+	u32 vsync_fps;
+	u32 physical_width;
+	u32 physical_height;
+	u32 physical_width_um;
+	u32 physical_height_um;
+	u32 is_connected;
+	u32 is_hdcp_supported;
+	u32 is_ovl_disabled;
+	u32 is_3d_supported;
+	u32 const_layer_num;
+	u32 update_fps;
+	u32 is_update_fps_stable;
+};
+
+#define DISP_IOCTL_X620_GET_SESSION_INFO DISP_IOW(208, struct x620_legacy_session_info)
+
+static int disp_mgr_get_x620_session_info(void __user *argp)
+{
+	struct x620_legacy_session_info legacy = { 0 };
+	disp_session_info info = { 0 };
+	int ret;
+
+	if (get_user(info.session_id, (u32 __user *)argp))
+		return -EFAULT;
+
+	ret = disp_mgr_get_session_info(&info);
+	if (ret)
+		return ret;
+
+	legacy.session_id = info.session_id;
+	legacy.max_layer_num = info.maxLayerNum;
+	legacy.is_hw_vsync_available = info.isHwVsyncAvailable;
+	legacy.display_type = info.displayType;
+	legacy.display_width = info.displayWidth;
+	legacy.display_height = info.displayHeight;
+	legacy.display_format = info.displayFormat;
+	legacy.display_mode = info.displayMode;
+	legacy.vsync_fps = info.vsyncFPS;
+	legacy.physical_width = info.physicalWidth;
+	legacy.physical_height = info.physicalHeight;
+	legacy.physical_width_um = info.physicalWidthUm;
+	legacy.physical_height_um = info.physicalHeightUm;
+	legacy.is_connected = info.isConnected;
+	legacy.is_hdcp_supported = info.isHDCPSupported;
+	legacy.is_ovl_disabled = info.isOVLDisabled;
+	legacy.is_3d_supported = info.is3DSupport;
+	legacy.const_layer_num = info.const_layer_num;
+	legacy.update_fps = info.updateFPS;
+	legacy.is_update_fps_stable = info.is_updateFPS_stable;
+
+	return copy_to_user(argp, &legacy, sizeof(legacy)) ? -EFAULT : 0;
+}
+
 int _ioctl_get_info(unsigned long arg)
 {
 	int ret = 0;
@@ -1706,6 +1769,8 @@ long mtk_disp_mgr_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		{
 			return _ioctl_get_info(arg);
 		}
+	case DISP_IOCTL_X620_GET_SESSION_INFO:
+		return disp_mgr_get_x620_session_info((void __user *)arg);
 	case DISP_IOCTL_X620_GET_DISPLAY_CAPS:
 		return disp_mgr_get_x620_display_caps((void __user *)arg);
 	case DISP_IOCTL_GET_DISPLAY_CAPS:
@@ -1845,6 +1910,8 @@ static long mtk_disp_mgr_compat_ioctl(struct file *file, unsigned int cmd,  unsi
 	long ret = -ENOIOCTLCMD;
 	void __user *data32 = compat_ptr(arg);
 
+	if (cmd == DISP_IOCTL_X620_GET_SESSION_INFO)
+		return disp_mgr_get_x620_session_info(data32);
 	if (cmd == DISP_IOCTL_X620_GET_DISPLAY_CAPS)
 		return disp_mgr_get_x620_display_caps(data32);
 
