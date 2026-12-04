@@ -908,31 +908,67 @@ int ion_mm_copy_dbg_info(ion_mm_buf_debug_info_t *src, ion_mm_buf_debug_info_t *
 	return 0;
 
 }
-int ion_mm_copy_sf_buf_info(ion_mm_sf_buf_info_t *src, ion_mm_sf_buf_info_t *dst)
+long ion_mm_sf_info_user(struct ion_client *client, unsigned int cmd,
+			 int handle, unsigned int __user *info)
 {
-	int i;
+	struct ion_handle *ref;
+	struct ion_buffer *buffer;
+	unsigned int values[ION_MM_SF_BUF_INFO_LEN];
+	bool write = cmd == ION_MM_SET_SF_BUF_INFO;
+	long ret = 0;
 
-	dst->handle = src->handle;
-	for (i = 0; i < ION_MM_SF_BUF_INFO_LEN; i++)
-		dst->info[i] = src->info[i];
+	if (write && copy_from_user(values, info, sizeof(values)))
+		return -EFAULT;
 
-	return 0;
+	ref = ion_drv_get_handle(client, handle, NULL, 0);
+	if (IS_ERR(ref))
+		return PTR_ERR(ref);
+
+	buffer = ion_handle_buffer(ref);
+	mutex_lock(&buffer->lock);
+	if (write)
+		memcpy(buffer->sf_info, values, sizeof(values));
+	else
+		memcpy(values, buffer->sf_info, sizeof(values));
+	mutex_unlock(&buffer->lock);
+	ion_drv_put_kernel_handle(ref);
+
+	if (!write && copy_to_user(info, values, sizeof(values)))
+		ret = -EFAULT;
+	return ret;
 }
+
+struct ion_mm_sf_request {
+	ION_MM_CMDS mm_cmd;
+	ion_mm_sf_buf_info_t buffer;
+};
 
 long ion_mm_ioctl(struct ion_client *client, unsigned int cmd, unsigned long arg, int from_kernel)
 {
 	ion_mm_data_t Param;
 	long ret = 0;
 	/* char dbgstr[256]; */
-	unsigned long ret_copy;
 	unsigned int  buffer_sec = 0;
 	enum ion_heap_type buffer_type = 0
 
 	ION_FUNC_ENTER;
-	if (from_kernel)
-		Param = *(ion_mm_data_t *) arg;
-	else
-		ret_copy = copy_from_user(&Param, (void __user *)arg, sizeof(ion_mm_data_t));
+	if (from_kernel) {
+		Param = *(ion_mm_data_t *)arg;
+	} else {
+		struct ion_mm_sf_request __user *sf = (void __user *)arg;
+		unsigned int mm_cmd;
+		int handle;
+
+		if (get_user(mm_cmd, &sf->mm_cmd))
+			return -EFAULT;
+		if (mm_cmd == ION_MM_SET_SF_BUF_INFO || mm_cmd == ION_MM_GET_SF_BUF_INFO) {
+			if (get_user(handle, &sf->buffer.handle))
+				return -EFAULT;
+			return ion_mm_sf_info_user(client, mm_cmd, handle, sf->buffer.info);
+		}
+		if (copy_from_user(&Param, (void __user *)arg, sizeof(Param)))
+			return -EFAULT;
+	}
 
 	switch (Param.mm_cmd) {
 	case ION_MM_CONFIG_BUFFER:
@@ -1125,8 +1161,8 @@ long ion_mm_ioctl(struct ion_client *client, unsigned int cmd, unsigned long arg
 
 	if (from_kernel)
 		*(ion_mm_data_t *)arg = Param;
-	else
-		ret_copy = copy_to_user((void __user *)arg, &Param, sizeof(ion_mm_data_t));
+	else if (copy_to_user((void __user *)arg, &Param, sizeof(Param)))
+		ret = -EFAULT;
 	ION_FUNC_LEAVE;
 	return ret;
 }

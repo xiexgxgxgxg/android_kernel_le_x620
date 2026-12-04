@@ -20,7 +20,7 @@
 
 #include "ion.h"
 #include "compat_ion.h"
-#include "mtk/ion_drv.h"
+#include "mtk/ion_drv_priv.h"
 
 /* See drivers/staging/android/uapi/ion.h for the definition of these structs */
 struct compat_ion_allocation_data {
@@ -126,6 +126,11 @@ struct compat_ion_mm_data {
 		struct compat_ion_mm_config_buffer_param config_buffer_param;
 		struct compat_ion_mm_buf_debug_info  buf_debug_info_param;
 	};
+};
+
+struct compat_ion_mm_sf_request {
+	compat_uint_t mm_cmd;
+	struct compat_ion_mm_sf_buf_info buffer;
 };
 
 #define COMPAT_ION_IOC_ALLOC	_IOWR(ION_IOC_MAGIC, 0, \
@@ -720,7 +725,30 @@ long compat_ion_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		struct ion_custom_data __user *data;
 		int err;
 
+		compat_uint_t custom_cmd;
+
 		data32 = compat_ptr(arg);
+		if (get_user(custom_cmd, &data32->cmd))
+			return -EFAULT;
+		if (custom_cmd == ION_CMD_MULTIMEDIA) {
+			struct compat_ion_mm_sf_request __user *sf;
+			compat_ulong_t payload;
+			compat_uint_t mm_cmd;
+			compat_int_t handle;
+
+			if (get_user(payload, &data32->arg))
+				return -EFAULT;
+			sf = compat_ptr(payload);
+			if (get_user(mm_cmd, &sf->mm_cmd))
+				return -EFAULT;
+			if (mm_cmd == ION_MM_SET_SF_BUF_INFO ||
+			    mm_cmd == ION_MM_GET_SF_BUF_INFO) {
+				if (get_user(handle, &sf->buffer.handle))
+					return -EFAULT;
+				return ion_mm_sf_info_user(filp->private_data, mm_cmd,
+							    handle, sf->buffer.info);
+			}
+		}
 		data = compat_alloc_user_space(sizeof(*data));
 		if (data == NULL) {
 			IONMSG("COMPAT_ION_IOC_CUSTOM alloc user space fail!.\n");

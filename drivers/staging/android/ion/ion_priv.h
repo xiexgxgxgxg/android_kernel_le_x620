@@ -175,6 +175,7 @@ struct ion_buffer {
 	char task_comm[TASK_COMM_LEN];
 	pid_t pid;
 	char alloc_dbg[ION_MM_DBG_NAME_LEN];
+	unsigned int sf_info[ION_MM_SF_BUF_INFO_LEN];
 };
 void ion_buffer_destroy(struct ion_buffer *buffer);
 

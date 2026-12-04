@@ -22,6 +22,9 @@
 long ion_mm_ioctl(struct ion_client *client, unsigned int cmd,
 		unsigned long arg, int from_kernel);
 
+long ion_mm_sf_info_user(struct ion_client *client, unsigned int cmd,
+			 int handle, unsigned int __user *info);
+
 void smp_inner_dcache_flush_all(void);
 #ifdef CONFIG_MTK_CACHE_FLUSH_RANGE_PARALLEL
 int mt_smp_cache_flush(struct sg_table *table, unsigned int sync_type, int npages);
