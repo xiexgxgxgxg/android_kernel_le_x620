@@ -16,6 +16,13 @@
 #ifndef _UAPI__ASM_SIGCONTEXT_H
 #define _UAPI__ASM_SIGCONTEXT_H
 
+/* Android installs these headers for both ABIs. Use the ARM signal ABI
+ * provided by the C library when compiling 32-bit userspace.
+ */
+#if defined(__arm__) && !defined(__KERNEL__)
+#include_next <asm/sigcontext.h>
+#else
+
 #include <linux/types.h>
 
 /*
@@ -61,4 +68,5 @@ struct esr_context {
 	__u64 esr;
 };
 
+#endif /* 32-bit ARM userspace */
 #endif /* _UAPI__ASM_SIGCONTEXT_H */
