@@ -1299,6 +1299,84 @@ static int __frame_config_trigger(struct disp_frame_cfg_t *frame_cfg)
 	return __trigger_display(&config);
 }
 
+/* The stock 64-bit composer sends eight 104-byte layers. */
+struct x620_legacy_frame {
+	u32 setter;
+	u32 session_id;
+	u32 input_layer_num;
+	u32 padding;
+	struct {
+		u8 base[64];
+		u64 dirty_roi_addr;
+		u8 geometry[30];
+		u8 padding[2];
+	} input[8];
+	u8 legacy_trigger_data[188];
+	u32 present_fence_idx;
+};
+
+#define DISP_IOCTL_X620_FRAME_CONFIG DISP_IOW(220, u8[72])
+#define DISP_IOCTL_X620_GET_PRESENT_FENCE DISP_IOW(216, disp_present_fence)
+
+static int disp_mgr_get_x620_frame(void __user *argp)
+{
+	struct x620_legacy_frame *legacy;
+	struct disp_frame_cfg_t *frame;
+	unsigned int i;
+	int ret = -EINVAL;
+
+	BUILD_BUG_ON(sizeof(struct x620_legacy_frame) != 1040);
+	BUILD_BUG_ON(offsetof(disp_input_config, src_fence_struct) != 64);
+	BUILD_BUG_ON(offsetof(disp_input_config, dirty_roi_addr) != 80);
+	BUILD_BUG_ON(offsetof(disp_input_config, ext_sel_layer) != 118);
+
+	legacy = memdup_user(argp, sizeof(*legacy));
+	if (IS_ERR(legacy))
+		return PTR_ERR(legacy);
+
+	if (legacy->session_id != MAKE_DISP_SESSION(DISP_SESSION_PRIMARY, 0) ||
+	    legacy->input_layer_num > ARRAY_SIZE(legacy->input))
+		goto free_legacy;
+
+	frame = kzalloc(sizeof(*frame), GFP_KERNEL);
+	if (!frame) {
+		ret = -ENOMEM;
+		goto free_legacy;
+	}
+
+	frame->setter = SESSION_USER_HWC;
+	frame->session_id = legacy->session_id;
+	frame->input_layer_num = legacy->input_layer_num;
+	frame->present_fence_idx = legacy->present_fence_idx;
+	frame->overlap_layer_num = HRT_LEVEL_HIGH;
+
+	for (i = 0; i < frame->input_layer_num; i++) {
+		disp_input_config *input = &frame->input_cfg[i];
+		const typeof(legacy->input[0]) *old = &legacy->input[i];
+
+		memcpy(input, old->base, offsetof(disp_input_config, src_fence_struct));
+		/* Use the imported buffer handle and a full-frame update. */
+		input->src_base_addr = NULL;
+		input->src_phy_addr = NULL;
+		memcpy(&input->src_color_key, old->base + 60, sizeof(input->src_color_key));
+		memcpy(&input->dirty_roi_num, old->geometry, sizeof(old->geometry));
+		input->dirty_roi_num = 0;
+		input->ext_sel_layer = -1;
+		if (input->layer_enable && input->buffer_source != DISP_BUFFER_ALPHA)
+			input->buffer_source = DISP_BUFFER_ION;
+	}
+
+	ret = _disp_validate_frame_cfg(frame);
+	if (!ret) {
+		input_config_preprocess(frame);
+		ret = primary_display_frame_cfg(frame);
+	}
+	kfree(frame);
+free_legacy:
+	kfree(legacy);
+	return ret;
+}
+
 int _ioctl_frame_config(unsigned long arg)
 {
 	struct disp_frame_cfg_t *frame_cfg = kzalloc(sizeof(struct disp_frame_cfg_t), GFP_KERNEL);
@@ -1522,7 +1600,7 @@ int _ioctl_get_display_caps(unsigned long arg)
 	return copy_to_user(argp, &caps_info, sizeof(caps_info)) ? -EFAULT : 0;
 }
 
-static int disp_mgr_get_x620_display_caps(void __user *argp)
+static int disp_mgr_get_x620_display_caps(void __user *argp, bool native)
 {
 	disp_caps_info caps_info;
 	struct x620_legacy_disp_caps legacy;
@@ -1531,8 +1609,8 @@ static int disp_mgr_get_x620_display_caps(void __user *argp)
 	legacy.output_mode = caps_info.output_mode;
 	legacy.output_pass = caps_info.output_pass;
 	legacy.max_layer_num = caps_info.max_layer_num;
-	legacy.disp_feature = caps_info.disp_feature;
-	legacy.is_support_frame_cfg_ioctl = 0;
+	legacy.disp_feature = caps_info.disp_feature & ~(DISP_FEATURE_HRT | DISP_FEATURE_PARTIAL);
+	legacy.is_support_frame_cfg_ioctl = native;
 	legacy.is_output_rotated = caps_info.is_output_rotated;
 
 	return copy_to_user(argp, &legacy, sizeof(legacy)) ? -EFAULT : 0;
@@ -1769,10 +1847,14 @@ long mtk_disp_mgr_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		{
 			return _ioctl_get_info(arg);
 		}
+	case DISP_IOCTL_X620_FRAME_CONFIG:
+		return disp_mgr_get_x620_frame((void __user *)arg);
+	case DISP_IOCTL_X620_GET_PRESENT_FENCE:
+		return _ioctl_prepare_present_fence(arg);
 	case DISP_IOCTL_X620_GET_SESSION_INFO:
 		return disp_mgr_get_x620_session_info((void __user *)arg);
 	case DISP_IOCTL_X620_GET_DISPLAY_CAPS:
-		return disp_mgr_get_x620_display_caps((void __user *)arg);
+		return disp_mgr_get_x620_display_caps((void __user *)arg, true);
 	case DISP_IOCTL_GET_DISPLAY_CAPS:
 		{
 			return _ioctl_get_display_caps(arg);
@@ -1913,7 +1995,7 @@ static long mtk_disp_mgr_compat_ioctl(struct file *file, unsigned int cmd,  unsi
 	if (cmd == DISP_IOCTL_X620_GET_SESSION_INFO)
 		return disp_mgr_get_x620_session_info(data32);
 	if (cmd == DISP_IOCTL_X620_GET_DISPLAY_CAPS)
-		return disp_mgr_get_x620_display_caps(data32);
+		return disp_mgr_get_x620_display_caps(data32, false);
 
 	/*DISPMSG("mtk_disp_mgr_compat_ioctl, cmd=%s, arg=0x%08lx\n", _session_compat_ioctl_spy(cmd), arg);*/
 	switch (cmd) {
