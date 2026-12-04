@@ -1401,56 +1401,78 @@ int _ioctl_get_is_driver_suspend(unsigned long arg)
 	return ret;
 }
 
-int _ioctl_get_display_caps(unsigned long arg)
-{
-	int ret = 0;
-	disp_caps_info caps_info;
-	void __user *argp = (void __user *)arg;
+/* The X620 stock HWC uses the original six-word capability record. */
+struct x620_legacy_disp_caps {
+	u32 output_mode;
+	u32 output_pass;
+	u32 max_layer_num;
+	u32 disp_feature;
+	s32 is_support_frame_cfg_ioctl;
+	s32 is_output_rotated;
+};
 
-	if (copy_from_user(&caps_info, argp, sizeof(caps_info))) {
-		DISPERR("[FB]: copy_to_user failed! line:%d\n", __LINE__);
-		ret = -EFAULT;
-	}
-	memset(&caps_info, 0, sizeof(caps_info));
+#define DISP_IOCTL_X620_GET_DISPLAY_CAPS DISP_IOW(218, struct x620_legacy_disp_caps)
+
+static void disp_mgr_fill_display_caps(disp_caps_info *caps_info)
+{
+	memset(caps_info, 0, sizeof(*caps_info));
 #ifdef DISP_HW_MODE_CAP
-	caps_info.output_mode = DISP_HW_MODE_CAP;
+	caps_info->output_mode = DISP_HW_MODE_CAP;
 #else
-	caps_info.output_mode = DISP_OUTPUT_CAP_DIRECT_LINK;
+	caps_info->output_mode = DISP_OUTPUT_CAP_DIRECT_LINK;
 #endif
 
 #ifdef DISP_HW_PASS_MODE
-	caps_info.output_pass = DISP_HW_PASS_MODE;
+	caps_info->output_pass = DISP_HW_PASS_MODE;
 #else
-	caps_info.output_pass = DISP_OUTPUT_CAP_SINGLE_PASS;
+	caps_info->output_pass = DISP_OUTPUT_CAP_SINGLE_PASS;
 #endif
 
 #ifdef DISP_HW_MAX_LAYER
-	caps_info.max_layer_num = DISP_HW_MAX_LAYER;
+	caps_info->max_layer_num = DISP_HW_MAX_LAYER;
 #else
-	caps_info.max_layer_num = 4;
+	caps_info->max_layer_num = 4;
 #endif
-	caps_info.is_support_frame_cfg_ioctl = 1;
+	caps_info->is_support_frame_cfg_ioctl = 1;
 
 #ifdef CONFIG_MTK_LCM_PHYSICAL_ROTATION_HW
-	caps_info.is_output_rotated = 1;
+	caps_info->is_output_rotated = 1;
 #endif
 
 	if (primary_display_partial_support()) {
-		caps_info.disp_feature |= DISP_FEATURE_PARTIAL;
+		caps_info->disp_feature |= DISP_FEATURE_PARTIAL;
 	}
 
 	if (disp_helper_get_option(DISP_OPT_HRT))
-		caps_info.disp_feature |= DISP_FEATURE_HRT;
+		caps_info->disp_feature |= DISP_FEATURE_HRT;
 
 	DISPDBG("%s mode:%d, pass:%d, max_layer_num:%d\n",
-		__func__, caps_info.output_mode, caps_info.output_pass, caps_info.max_layer_num);
+		__func__, caps_info->output_mode, caps_info->output_pass, caps_info->max_layer_num);
+}
 
-	if (copy_to_user(argp, &caps_info, sizeof(caps_info))) {
-		DISPERR("[FB]: copy_to_user failed! line:%d\n", __LINE__);
-		ret = -EFAULT;
-	}
+int _ioctl_get_display_caps(unsigned long arg)
+{
+	disp_caps_info caps_info;
+	void __user *argp = (void __user *)arg;
 
-	return ret;
+	disp_mgr_fill_display_caps(&caps_info);
+	return copy_to_user(argp, &caps_info, sizeof(caps_info)) ? -EFAULT : 0;
+}
+
+static int disp_mgr_get_x620_display_caps(void __user *argp)
+{
+	disp_caps_info caps_info;
+	struct x620_legacy_disp_caps legacy;
+
+	disp_mgr_fill_display_caps(&caps_info);
+	legacy.output_mode = caps_info.output_mode;
+	legacy.output_pass = caps_info.output_pass;
+	legacy.max_layer_num = caps_info.max_layer_num;
+	legacy.disp_feature = caps_info.disp_feature;
+	legacy.is_support_frame_cfg_ioctl = 0;
+	legacy.is_output_rotated = caps_info.is_output_rotated;
+
+	return copy_to_user(argp, &legacy, sizeof(legacy)) ? -EFAULT : 0;
 }
 
 int _ioctl_wait_vsync(unsigned long arg)
@@ -1684,6 +1706,8 @@ long mtk_disp_mgr_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		{
 			return _ioctl_get_info(arg);
 		}
+	case DISP_IOCTL_X620_GET_DISPLAY_CAPS:
+		return disp_mgr_get_x620_display_caps((void __user *)arg);
 	case DISP_IOCTL_GET_DISPLAY_CAPS:
 		{
 			return _ioctl_get_display_caps(arg);
@@ -1820,6 +1844,9 @@ static long mtk_disp_mgr_compat_ioctl(struct file *file, unsigned int cmd,  unsi
 {
 	long ret = -ENOIOCTLCMD;
 	void __user *data32 = compat_ptr(arg);
+
+	if (cmd == DISP_IOCTL_X620_GET_DISPLAY_CAPS)
+		return disp_mgr_get_x620_display_caps(data32);
 
 	/*DISPMSG("mtk_disp_mgr_compat_ioctl, cmd=%s, arg=0x%08lx\n", _session_compat_ioctl_spy(cmd), arg);*/
 	switch (cmd) {
