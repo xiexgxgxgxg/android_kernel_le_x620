@@ -1965,3 +1965,7 @@ pins_cmd_dat {
 };
 /* SCP DVFS GPIO end */
 
+/* X620 mounts system from the Android boot ramdisk fstab. */
+&{/firmware/android/fstab} {
+	status = "disabled";
+};
