@@ -189,6 +189,22 @@ static inline kuid_t fib_nl_uid(struct nlattr *nla)
 	return make_kuid(current_user_ns(), nla_get_u32(nla));
 }
 
+static int fib_nl_uid_range(struct nlattr *nla, kuid_t *start, kuid_t *end)
+{
+	struct fib_rule_uid_range range;
+
+	if (nla_len(nla) != sizeof(range))
+		return -EINVAL;
+
+	nla_memcpy(&range, nla, sizeof(range));
+	*start = make_kuid(current_user_ns(), range.start);
+	*end = make_kuid(current_user_ns(), range.end);
+	if (!uid_valid(*start) || !uid_valid(*end) || !uid_lte(*start, *end))
+		return -EINVAL;
+
+	return 0;
+}
+
 static int nla_put_uid(struct sk_buff *skb, int idx, kuid_t uid)
 {
 	return nla_put_u32(skb, idx, from_kuid_munged(current_user_ns(), uid));
@@ -402,7 +418,11 @@ static int fib_nl_newrule(struct sk_buff *skb, struct nlmsghdr* nlh)
 
 	/* UID start and end must either both be valid or both unspecified. */
 	rule->uid_start = rule->uid_end = INVALID_UID;
-	if (tb[FRA_UID_START] || tb[FRA_UID_END]) {
+	if (tb[FRA_UID_RANGE]) {
+		if (tb[FRA_UID_START] || tb[FRA_UID_END] ||
+		    fib_nl_uid_range(tb[FRA_UID_RANGE], &rule->uid_start, &rule->uid_end))
+			goto errout_free;
+	} else if (tb[FRA_UID_START] || tb[FRA_UID_END]) {
 		if (tb[FRA_UID_START] && tb[FRA_UID_END]) {
 			rule->uid_start = fib_nl_uid(tb[FRA_UID_START]);
 			rule->uid_end = fib_nl_uid(tb[FRA_UID_END]);
@@ -472,6 +492,7 @@ static int fib_nl_delrule(struct sk_buff *skb, struct nlmsghdr* nlh)
 	struct fib_rules_ops *ops = NULL;
 	struct fib_rule *rule, *tmp;
 	struct nlattr *tb[FRA_MAX+1];
+	kuid_t uid_start = INVALID_UID, uid_end = INVALID_UID;
 	int err = -EINVAL;
 
 	if (nlh->nlmsg_len < nlmsg_msg_size(sizeof(*frh)))
@@ -490,6 +511,13 @@ static int fib_nl_delrule(struct sk_buff *skb, struct nlmsghdr* nlh)
 	err = validate_rulemsg(frh, tb, ops);
 	if (err < 0)
 		goto errout;
+
+	if (tb[FRA_UID_RANGE] &&
+	    (tb[FRA_UID_START] || tb[FRA_UID_END] ||
+	     fib_nl_uid_range(tb[FRA_UID_RANGE], &uid_start, &uid_end))) {
+		err = -EINVAL;
+		goto errout;
+	}
 
 	list_for_each_entry(rule, &ops->rules_list, list) {
 		if (frh->action && (frh->action != rule->action))
@@ -517,6 +545,11 @@ static int fib_nl_delrule(struct sk_buff *skb, struct nlmsghdr* nlh)
 
 		if (tb[FRA_FWMASK] &&
 		    (rule->mark_mask != nla_get_u32(tb[FRA_FWMASK])))
+			continue;
+
+		if (tb[FRA_UID_RANGE] &&
+		    (!uid_eq(rule->uid_start, uid_start) ||
+		     !uid_eq(rule->uid_end, uid_end)))
 			continue;
 
 		if (tb[FRA_UID_START] &&
@@ -587,7 +620,8 @@ static inline size_t fib_rule_nlmsg_size(struct fib_rules_ops *ops,
 			 + nla_total_size(4) /* FRA_FWMARK */
 			 + nla_total_size(4) /* FRA_FWMASK */
 			 + nla_total_size(4) /* FRA_UID_START */
-			 + nla_total_size(4); /* FRA_UID_END */
+			 + nla_total_size(4) /* FRA_UID_END */
+			 + nla_total_size(sizeof(struct fib_rule_uid_range));
 
 	if (ops->nlmsg_payload)
 		payload += ops->nlmsg_payload(rule);
@@ -649,6 +683,16 @@ static int fib_nl_fill_rule(struct sk_buff *skb, struct fib_rule *rule,
 	    (uid_valid(rule->uid_end) &&
 	     nla_put_uid(skb, FRA_UID_END, rule->uid_end)))
 		goto nla_put_failure;
+
+	if (uid_valid(rule->uid_start) && uid_valid(rule->uid_end)) {
+		struct fib_rule_uid_range range = {
+			.start = from_kuid_munged(current_user_ns(), rule->uid_start),
+			.end = from_kuid_munged(current_user_ns(), rule->uid_end),
+		};
+
+		if (nla_put(skb, FRA_UID_RANGE, sizeof(range), &range))
+			goto nla_put_failure;
+	}
 
 	if (rule->suppress_ifgroup != -1) {
 		if (nla_put_u32(skb, FRA_SUPPRESS_IFGROUP, rule->suppress_ifgroup))

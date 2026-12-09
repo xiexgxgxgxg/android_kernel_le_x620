@@ -51,10 +51,17 @@ enum {
 	FRA_OIFNAME,
 	FRA_UID_START,	/* UID range */
 	FRA_UID_END,
+	FRA_L3MDEV,	/* Reserved for the upstream l3mdev selector. */
+	FRA_UID_RANGE,
 	__FRA_MAX
 };
 
 #define FRA_MAX (__FRA_MAX - 1)
+
+struct fib_rule_uid_range {
+	__u32 start;
+	__u32 end;
+};
 
 enum {
 	FR_ACT_UNSPEC,
