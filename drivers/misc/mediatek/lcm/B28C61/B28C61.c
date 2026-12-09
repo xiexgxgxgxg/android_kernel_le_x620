@@ -1,6 +1,7 @@
 #ifndef BUILD_LK
 #include <linux/string.h>
 #include <linux/kernel.h>
+#include "../lp3101.h"
 #endif
 #include "lcm_drv.h"
 
@@ -30,7 +31,11 @@
 
 static LCM_UTIL_FUNCS lcm_util = {0};
 
+#ifdef BUILD_LK
 #define SET_RESET_PIN(v)    (lcm_util.set_reset_pin((v)))
+#else
+#define SET_RESET_PIN(v)    gpio_direction_output(180, (v))
+#endif
 
 #define UDELAY(n) (lcm_util.udelay(n))
 #define MDELAY(n) (lcm_util.mdelay(n))
@@ -808,10 +813,6 @@ static void init_lcm_registers(void)
 	data_array[1]=0x00000155;	
 	dsi_set_cmdq(data_array,2,1);
 
-//	data_array[0]=0x00023902;
-//	data_array[1]=0x000013BB;	//0x13:Video mode; 0x10:CMD MODE
-//	dsi_set_cmdq(data_array,2,1);
-
 //***********************************************
 //	lcm start display
 //***********************************************
@@ -893,7 +894,8 @@ static void lcm_get_params(LCM_PARAMS *params)
 		params->dsi.horizontal_frontporch				= 40;//80;
 		params->dsi.horizontal_active_pixel				= FRAME_WIDTH;
 		params->dsi.esd_check_enable = 1;
-		params->dsi.customization_esd_check_enable      = 0;
+		/* The board does not route a separate TE interrupt for ESD checks. */
+		params->dsi.customization_esd_check_enable      = 1;
 		params->dsi.lcm_esd_check_table[0].cmd          = 0x0A;
 		params->dsi.lcm_esd_check_table[0].count        = 1;
 		params->dsi.lcm_esd_check_table[0].para_list[0] = 0x9C;
@@ -907,13 +909,23 @@ static void lcm_get_params(LCM_PARAMS *params)
 static void lcm_init(void)
 {
 	printk("lcm init\n");
-	gpio_set_value(60, 1);	
-	MDELAY(5);
-	
-	gpio_set_value(59, 1);
-	MDELAY(10);
-	
 	gpio_set_value(199, 1);
+	MDELAY(5);
+
+	/* Follow the bootloader's LP3101 rail enable and programming order. */
+	gpio_set_value(60, 1);
+	MDELAY(5);
+#ifndef BUILD_LK
+	if (lp3101_write_bytes(0x00, 0x0f) != 2)
+		pr_warn("B28C61: failed to program positive LCD bias\n");
+	MDELAY(2);
+#endif
+	gpio_set_value(59, 1);
+	MDELAY(5);
+#ifndef BUILD_LK
+	if (lp3101_write_bytes(0x01, 0x0f) != 2)
+		pr_warn("B28C61: failed to program negative LCD bias\n");
+#endif
 	MDELAY(10);
 
 	SET_RESET_PIN(1);

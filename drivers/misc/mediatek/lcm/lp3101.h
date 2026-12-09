@@ -17,4 +17,6 @@ struct lcd_bais{
 	struct lcd_bais_pinctrl *pin_cfg;
 };
 
+int lp3101_write_bytes(unsigned char addr, unsigned char value);
+
 #endif
