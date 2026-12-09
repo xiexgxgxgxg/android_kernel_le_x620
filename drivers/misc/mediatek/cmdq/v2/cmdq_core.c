@@ -1832,7 +1832,8 @@ void cmdq_core_init_thread_work_queue(void)
 	pThread = &(gCmdqContext.thread[0]);
 	for (index = 0; index < CMDQ_MAX_THREAD_COUNT; index++) {
 		gCmdqContext.taskThreadAutoReleaseWQ[index] =
-		    create_singlethread_workqueue("cmdq_auto_release_thread");
+		    alloc_ordered_workqueue("cmdq_auto_release_thread",
+					    WQ_MEM_RECLAIM | WQ_HIGHPRI);
 	}
 }
 
@@ -7669,8 +7670,11 @@ int32_t cmdqCoreInitialize(void)
 	cmdq_core_init_emergency_buffer();
 
 	/* Initialize work queue */
-	gCmdqContext.taskAutoReleaseWQ = create_singlethread_workqueue("cmdq_auto_release");
-	gCmdqContext.taskConsumeWQ = create_singlethread_workqueue("cmdq_task");
+	/* Display submissions and fence callbacks have a frame deadline. */
+	gCmdqContext.taskAutoReleaseWQ =
+		alloc_ordered_workqueue("cmdq_auto_release", WQ_MEM_RECLAIM | WQ_HIGHPRI);
+	gCmdqContext.taskConsumeWQ =
+		alloc_ordered_workqueue("cmdq_task", WQ_MEM_RECLAIM | WQ_HIGHPRI);
 	gCmdqContext.resourceCheckWQ = create_singlethread_workqueue("cmdq_resource");
 	cmdq_core_init_thread_work_queue();
 
