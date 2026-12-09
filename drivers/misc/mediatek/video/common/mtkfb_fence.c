@@ -386,6 +386,11 @@ static void mtkfb_ion_cache_flush(struct ion_client *client, struct ion_handle *
 	if (!ion_client || !handle)
 		return;
 
+#ifdef CONFIG_ARCH_MT6797
+	if (ion_flush_display_buffer(handle))
+		return;
+#endif
+
 	sys_data.sys_cmd = ION_SYS_CACHE_SYNC;
 	sys_data.cache_sync_param.kernel_handle = handle;
 	sys_data.cache_sync_param.sync_type = ION_CACHE_FLUSH_ALL;
@@ -416,7 +421,6 @@ unsigned int mtkfb_query_buf_mva(unsigned int session_id, unsigned int layer_id,
 			break;
 		}
 	}
-	mutex_unlock(&layer_info->sync_lock);
 	if (mva != 0x0) {
 		buf->ts_create = sched_clock();
 		if (buf->cache_sync) {
@@ -435,6 +439,8 @@ unsigned int mtkfb_query_buf_mva(unsigned int session_id, unsigned int layer_id,
 			session_id, layer_id, idx, layer_info->fence_idx, layer_info->timeline_idx,
 			layer_info->cur_idx);
 	}
+
+	mutex_unlock(&layer_info->sync_lock);
 
 	/* DISPMSG("mva query:session_id=0x%08x, layer_id=%d, mva=0x%08x\n", session_id, layer_id, mva); */
 
@@ -1261,7 +1267,6 @@ unsigned int disp_sync_query_buf_info(unsigned int session_id, unsigned int time
 			break;
 		}
 	}
-	mutex_unlock(&layer_info->sync_lock);
 
 	if (dst_mva != 0x0) {
 		*mva = dst_mva;
@@ -1281,6 +1286,8 @@ unsigned int disp_sync_query_buf_info(unsigned int session_id, unsigned int time
 		DISPERR("idx=%d, fence_idx=%d, timeline_idx=%d, cur_idx=%d!\n",
 			idx, layer_info->fence_idx, layer_info->timeline_idx, layer_info->cur_idx);
 	}
+
+	mutex_unlock(&layer_info->sync_lock);
 
 	/* DISPMSG("mva query:session_id=0x%08x, layer_id=%d, mva=0x%08x\n", session_id, layer_id, mva); */
 

@@ -527,6 +527,40 @@ long ion_kernel_ioctl(struct ion_client *client, unsigned int cmd,
 }
 EXPORT_SYMBOL(ion_kernel_ioctl);
 
+#ifdef CONFIG_ARCH_MT6797
+bool ion_flush_display_buffer(struct ion_handle *handle)
+{
+	struct ion_buffer *buffer = handle->buffer;
+	struct sg_table *table = buffer->sg_table;
+	struct scatterlist *sg;
+	int heap_type = buffer->heap->type;
+	int i;
+
+	/* The display caller holds the imported handle until the flush finishes. */
+	if (heap_type != ION_HEAP_TYPE_MULTIMEDIA && heap_type != ION_HEAP_TYPE_FB)
+		return false;
+
+	/* The FB heap has one physically contiguous entry reserved by the bootloader. */
+	if (heap_type == ION_HEAP_TYPE_FB) {
+		phys_addr_t start = sg_phys(table->sgl);
+		phys_addr_t end = start + table->sgl->length - 1;
+
+		if (!table->sgl->length || !pfn_valid((start >> PAGE_SHIFT)) ||
+		    !pfn_valid((end >> PAGE_SHIFT)))
+			return false;
+	}
+
+	for_each_sg(table->sgl, sg, table->orig_nents, i) {
+		void *start = sg_virt(sg);
+
+		if (sg->length)
+			__dma_flush_range(start, start + sg->length);
+	}
+	return true;
+}
+EXPORT_SYMBOL(ion_flush_display_buffer);
+#endif
+
 static long ion_custom_ioctl(struct ion_client *client, unsigned int cmd,
 		unsigned long arg) {
 	return _ion_ioctl(client, cmd, arg, 0);

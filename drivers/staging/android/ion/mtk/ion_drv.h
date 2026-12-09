@@ -211,6 +211,9 @@ extern struct ion_device *g_ion_device;
 
 /* Exported functions */
 long ion_kernel_ioctl(struct ion_client *client, unsigned int cmd, unsigned long arg);
+#ifdef CONFIG_ARCH_MT6797
+bool ion_flush_display_buffer(struct ion_handle *handle);
+#endif
 struct ion_handle *ion_drv_get_handle(struct ion_client *client, int user_handle,
 					struct ion_handle *kernel_handle, int from_kernel);
 int ion_drv_put_kernel_handle(void *kernel_handle);
