@@ -91,9 +91,10 @@
 #include "disp_partial.h"
 #include "ddp_aal.h"
 
-/* Keep the little CPU cluster responsive between successive display updates. */
+/* Keep CPU capacity available for the compositor between display updates. */
 #define DISPLAY_BOOST_FREQ_KHZ 1391000
-#define DISPLAY_BOOST_IDLE_MS 120
+#define DISPLAY_BOOST_MIN_CORES 6
+#define DISPLAY_BOOST_IDLE_MS 180
 
 #define MMSYS_CLK_LOW (0)
 #define MMSYS_CLK_HIGH (1)
@@ -399,6 +400,7 @@ static void primary_display_boost_work(struct work_struct *work)
 
 	if (updating != boosted) {
 		mt_ppm_sysboost_freq(BOOST_BY_DISPLAY, updating ? DISPLAY_BOOST_FREQ_KHZ : 0);
+		mt_ppm_sysboost_core(BOOST_BY_DISPLAY, updating ? DISPLAY_BOOST_MIN_CORES : 0);
 		boosted = updating;
 	}
 	if (updating)
