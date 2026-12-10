@@ -44,6 +44,7 @@ enum ppm_sysboost_user {
 	BOOST_BY_WIFI = 0,
 	BOOST_BY_PERFSERV,
 	BOOST_BY_UT,
+	BOOST_BY_DISPLAY,
 
 	NR_PPM_SYSBOOST_USER,
 };

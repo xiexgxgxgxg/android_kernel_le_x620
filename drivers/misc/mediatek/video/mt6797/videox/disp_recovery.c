@@ -503,6 +503,8 @@ static int primary_display_check_recovery_worker_kthread(void *data)
 	int i = 0;
 	int esd_try_cnt = 5;	/* 20; */
 	int recovery_done = 0;
+	unsigned long defer_until;
+	bool defer_during_animation = !strcmp(primary_get_lcm()->drv->name, "B28C61");
 
 	DISPFUNC();
 	sched_setscheduler(current, SCHED_RR, &param);
@@ -513,6 +515,17 @@ static int primary_display_check_recovery_worker_kthread(void *data)
 		if (ret < 0) {
 			DISPCHECK("[disp_check]check thread waked up accidently\n");
 			continue;
+		}
+
+		/* B28C61 stops its DSI video stream to read panel status. Prefer
+		 * a quiet interval, but check even during continuous animation.
+		 */
+		if (defer_during_animation) {
+			defer_until = jiffies + msecs_to_jiffies(8000);
+			while (READ_ONCE(esd_check_enable) && !kthread_should_stop() &&
+			       primary_display_frame_submitted_within(100) &&
+			       time_before(jiffies, defer_until))
+				msleep(120);
 		}
 
 		_primary_path_switch_dst_lock();

@@ -215,6 +215,7 @@ int primary_display_wait_for_vsync(void *config);
 unsigned int primary_display_get_ticket(void);
 int primary_display_user_cmd(unsigned int cmd, unsigned long arg);
 int primary_display_trigger(int blocking, void *callback, int need_merge);
+bool primary_display_frame_submitted_within(unsigned int milliseconds);
 int primary_display_switch_mode(int sess_mode, unsigned int session, int force);
 int primary_display_diagnose(void);
 

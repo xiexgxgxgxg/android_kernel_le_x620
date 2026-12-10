@@ -24,6 +24,8 @@
 #include <linux/of_irq.h>
 #include <linux/slab.h>
 #include <linux/switch.h>
+#include <linux/workqueue.h>
+#include <mach/mt_ppm_api.h>
 #include "mt_idle.h"
 #include "mt_spm.h"	/* for sodi reg addr define */
 #include "mt_spm_idle.h"
@@ -89,6 +91,10 @@
 #include "disp_partial.h"
 #include "ddp_aal.h"
 
+/* Keep the little CPU cluster responsive between successive display updates. */
+#define DISPLAY_BOOST_FREQ_KHZ 1391000
+#define DISPLAY_BOOST_IDLE_MS 120
+
 #define MMSYS_CLK_LOW (0)
 #define MMSYS_CLK_HIGH (1)
 
@@ -146,7 +152,7 @@ atomic_t primary_display_frame_update_event = ATOMIC_INIT(0);
 DISP_PRIMARY_PATH_MODE primary_display_mode = DIRECT_LINK_MODE;
 int primary_display_def_dst_mode = 0;
 int primary_display_cur_dst_mode = 0;
-unsigned long long last_primary_trigger_time;
+static unsigned long long last_primary_trigger_time;
 bool is_switched_dst_mode = false;
 int primary_trigger_cnt = 0;
 atomic_t decouple_update_rdma_event = ATOMIC_INIT(0);
@@ -376,12 +382,36 @@ int primary_display_config_full_roi(disp_ddp_path_config *pconfig, disp_path_han
 	return -1;
 }
 
+bool primary_display_frame_submitted_within(unsigned int milliseconds)
+{
+	return sched_clock() - READ_ONCE(last_primary_trigger_time) <
+		(u64)milliseconds * NSEC_PER_MSEC;
+}
+
+static void primary_display_boost_work(struct work_struct *work);
+static DECLARE_DELAYED_WORK(display_boost_work, primary_display_boost_work);
+
+static void primary_display_boost_work(struct work_struct *work)
+{
+	static bool boosted;
+	bool updating = primary_get_state() == DISP_ALIVE &&
+		primary_display_frame_submitted_within(DISPLAY_BOOST_IDLE_MS);
+
+	if (updating != boosted) {
+		mt_ppm_sysboost_freq(BOOST_BY_DISPLAY, updating ? DISPLAY_BOOST_FREQ_KHZ : 0);
+		boosted = updating;
+	}
+	if (updating)
+		queue_delayed_work(system_highpri_wq, &display_boost_work,
+				   msecs_to_jiffies(DISPLAY_BOOST_IDLE_MS));
+}
+
 static int _disp_primary_path_switch_dst_mode_thread(void *data)
 {
 	while (1) {
 		msleep(1000);
 
-		if (((sched_clock() - last_primary_trigger_time) / 1000) > 500000) {	/* 500ms not trigger disp */
+		if (!primary_display_frame_submitted_within(500)) {
 			primary_display_switch_dst_mode(0);	/* switch to cmd mode */
 			is_switched_dst_mode = true;
 		}
@@ -4330,7 +4360,7 @@ static int primary_display_trigger_nolock(int blocking, void *callback, int need
 	int ret = 0;
 	/* DISPFUNC(); */
 
-	last_primary_trigger_time = sched_clock();
+	WRITE_ONCE(last_primary_trigger_time, sched_clock());
 	if (is_switched_dst_mode) {
 		primary_display_switch_dst_mode(1);	/* swith to vdo mode if trigger disp */
 		is_switched_dst_mode = false;
@@ -4348,6 +4378,7 @@ static int primary_display_trigger_nolock(int blocking, void *callback, int need
 		goto done;
 	}
 	primary_display_idlemgr_kick(__func__, 0);
+	queue_delayed_work(system_highpri_wq, &display_boost_work, 0);
 
 	dprec_logger_start(DPREC_LOGGER_PRIMARY_TRIGGER, 0, 0);
 
