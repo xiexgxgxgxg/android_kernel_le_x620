@@ -5481,6 +5481,15 @@ int primary_display_switch_mode(int sess_mode, unsigned int session, int force)
 {
 	int ret = 0;
 
+	/*
+	 * HWC repeats its non-mirror mode request while preparing frames.
+	 * The frame submission wakes the idle manager and selects the scanout
+	 * path. A no-op request need not wait for that submission.
+	 */
+	if (!force && !_is_mirror_mode(sess_mode) &&
+	    !_is_mirror_mode(READ_ONCE(pgc->session_mode)))
+		return 0;
+
 	_primary_path_lock(__func__);
 	primary_display_idlemgr_kick(__func__, 0);
 
