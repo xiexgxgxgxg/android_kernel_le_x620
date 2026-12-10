@@ -1889,7 +1889,9 @@ inline static int adopt_CAMERA_HW_GetInfo(void *pBuf)
 
     for (i = 0; i < 2; i++) {
 	    /* SenorInfo */
-	    if (copy_to_user((void __user *)(pSensorGetInfo->pInfo[i]), (void *)pInfo[i] , sizeof(MSDK_SENSOR_INFO_STRUCT))) {
+	    /* The original X620 HAL allocates 148 bytes for GETINFO. */
+	    if (copy_to_user((void __user *)pSensorGetInfo->pInfo[i], pInfo[i],
+	                     offsetof(MSDK_SENSOR_INFO_STRUCT, SensorMIPIDeskew))) {
 	        PK_DBG("[CAMERA_HW][info] ioctl copy to user failed\n");
 			for (j = 0; j < 2; j++) {
 			  	if (pInfo[j] != NULL) kfree(pInfo[j]);
@@ -2149,7 +2151,9 @@ inline static int adopt_CAMERA_HW_GetInfo2(void *pBuf)
     pSensorInfo->SensorGrabStartX_CST5                    = pInfo4[IDNum]->SensorGrabStartX;
     pSensorInfo->SensorGrabStartY_CST5                    = pInfo4[IDNum]->SensorGrabStartY;
 
-    if (copy_to_user((void __user *)(pSensorGetInfo->pInfo), (void *)(pSensorInfo), sizeof(ACDK_SENSOR_INFO2_STRUCT))) {
+    /* The X620 HAL's GETINFO2 buffer ends before the lens fields. */
+    if (copy_to_user((void __user *)pSensorGetInfo->pInfo, pSensorInfo,
+                     offsetof(ACDK_SENSOR_INFO2_STRUCT, SensorHorFOV))) {
 	    PK_DBG("[CAMERA_HW][info] ioctl copy to user failed\n");
 		for (i = 0; i < 2; i++) {
 			if(pConfig[i] != NULL) kfree(pConfig[i]);
@@ -3421,15 +3425,15 @@ static int compat_get_acdk_sensor_getinfo_struct(
 
     err = get_user(i, &data32->ScenarioId[0]);
     err |= put_user(i, &data->ScenarioId[0]);
-    err = get_user(i, &data32->ScenarioId[1]);
+    err |= get_user(i, &data32->ScenarioId[1]);
     err |= put_user(i, &data->ScenarioId[1]);
-    err = get_user(p, &data32->pInfo[0]);
+    err |= get_user(p, &data32->pInfo[0]);
     err |= put_user(compat_ptr(p), &data->pInfo[0]);
-    err = get_user(p, &data32->pInfo[1]);
+    err |= get_user(p, &data32->pInfo[1]);
     err |= put_user(compat_ptr(p), &data->pInfo[1]);
-    err = get_user(p, &data32->pInfo[0]);   // <-- Опечатка! Должно быть &data32->pConfig[0]
+    err |= get_user(p, &data32->pConfig[0]);
     err |= put_user(compat_ptr(p), &data->pConfig[0]);
-    err = get_user(p, &data32->pInfo[1]);   // <-- Опечатка! Должно быть &data32->pConfig[1]
+    err |= get_user(p, &data32->pConfig[1]);
     err |= put_user(compat_ptr(p), &data->pConfig[1]);
 
     return err;
