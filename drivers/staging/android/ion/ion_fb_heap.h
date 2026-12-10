@@ -25,4 +25,8 @@ typedef struct {
 	ion_mm_buf_debug_info_t dbg_info;
 } ion_fb_buffer_info;
 
+#ifdef CONFIG_ARCH_MT6797
+bool ion_fb_heap_flush_buffer(struct ion_buffer *buffer);
+#endif
+
 #endif

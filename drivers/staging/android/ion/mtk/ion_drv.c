@@ -29,6 +29,7 @@
 #include <linux/debugfs.h>
 #include "ion_priv.h"
 #include "ion_drv_priv.h"
+#include "ion_fb_heap.h"
 #include "mtk/mtk_ion.h"
 #include "mtk/ion_drv.h"
 #ifdef CONFIG_PM
@@ -537,18 +538,10 @@ bool ion_flush_display_buffer(struct ion_handle *handle)
 	int i;
 
 	/* The display caller holds the imported handle until the flush finishes. */
-	if (heap_type != ION_HEAP_TYPE_MULTIMEDIA && heap_type != ION_HEAP_TYPE_FB)
+	if (heap_type == ION_HEAP_TYPE_FB)
+		return ion_fb_heap_flush_buffer(buffer);
+	if (heap_type != ION_HEAP_TYPE_MULTIMEDIA)
 		return false;
-
-	/* The FB heap has one physically contiguous entry reserved by the bootloader. */
-	if (heap_type == ION_HEAP_TYPE_FB) {
-		phys_addr_t start = sg_phys(table->sgl);
-		phys_addr_t end = start + table->sgl->length - 1;
-
-		if (!table->sgl->length || !pfn_valid((start >> PAGE_SHIFT)) ||
-		    !pfn_valid((end >> PAGE_SHIFT)))
-			return false;
-	}
 
 	for_each_sg(table->sgl, sg, table->orig_nents, i) {
 		void *start = sg_virt(sg);

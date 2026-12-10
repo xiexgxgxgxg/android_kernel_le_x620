@@ -19,6 +19,9 @@
 #include <linux/err.h>
 #include <linux/genalloc.h>
 #include <linux/io.h>
+#ifdef CONFIG_ARCH_MT6797
+#include <asm/cacheflush.h>
+#endif
 #include <linux/mm.h>
 #include <m4u.h>
 #include <linux/scatterlist.h>
@@ -37,6 +40,9 @@ struct ion_fb_heap {
 	struct gen_pool *pool;
 	ion_phys_addr_t base;
 	size_t size;
+#ifdef CONFIG_ARCH_MT6797
+	void __iomem *cache_mapping;
+#endif
 };
 static int ion_fb_heap_debug_show(struct ion_heap *heap, struct seq_file *s,
 		void *unused);
@@ -233,6 +239,24 @@ static int ion_fb_heap_debug_show(struct ion_heap *heap, struct seq_file *s,
 	return 0;
 }
 
+#ifdef CONFIG_ARCH_MT6797
+bool ion_fb_heap_flush_buffer(struct ion_buffer *buffer)
+{
+	struct ion_fb_heap *fb_heap = container_of(buffer->heap, struct ion_fb_heap, heap);
+	ion_fb_buffer_info *info = buffer->priv_virt;
+	ion_phys_addr_t offset = info->priv_phys - fb_heap->base;
+	void *start;
+
+	if (!fb_heap->cache_mapping || offset >= fb_heap->size ||
+	    buffer->size > fb_heap->size - offset)
+		return false;
+
+	start = (void __force *)fb_heap->cache_mapping + offset;
+	__dma_flush_range(start, start + buffer->size);
+	return true;
+}
+#endif
+
 struct ion_heap *ion_fb_heap_create(struct ion_platform_heap *heap_data)
 {
 	struct ion_fb_heap *fb_heap;
@@ -249,6 +273,10 @@ struct ion_heap *ion_fb_heap_create(struct ion_platform_heap *heap_data)
 
 	fb_heap->base = heap_data->base;
 	fb_heap->size = heap_data->size;
+#ifdef CONFIG_ARCH_MT6797
+	/* The bootloader can reserve framebuffer DRAM outside the linear map. */
+	fb_heap->cache_mapping = ioremap_cache(fb_heap->base, fb_heap->size);
+#endif
 	gen_pool_add(fb_heap->pool, fb_heap->base, fb_heap->size, -1);
 	fb_heap->heap.ops = &fb_heap_ops;
 	fb_heap->heap.type = ION_HEAP_TYPE_FB;
@@ -263,6 +291,10 @@ void ion_fb_heap_destroy(struct ion_heap *heap)
 	struct ion_fb_heap
 	*fb_heap = container_of(heap, struct ion_fb_heap, heap);
 
+#ifdef CONFIG_ARCH_MT6797
+	if (fb_heap->cache_mapping)
+		iounmap(fb_heap->cache_mapping);
+#endif
 	gen_pool_destroy(fb_heap->pool);
 	kfree(fb_heap);
 	fb_heap = NULL;
