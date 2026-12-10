@@ -1407,6 +1407,35 @@ u32 i = 0;
 /*******************************************************************************
 * kdSetDriver
 ********************************************************************************/
+#ifdef CONFIG_PROJECT_S7
+/* The stock X620 camera HAL passes indices from its libcameracustom table.
+ * Keep the indices of unsupported Primax and non-Sunny variants reserved.
+ */
+static const u32 s7_sensor_ids[] = {
+    OV16880_SENSOR_ID, 0, IMX230_SENSOR_ID, 0, 0, OV8865_SUNNY_SENSOR_ID,
+};
+
+static int s7_sensor_driver_index(unsigned int stock_index,
+                                  const ACDK_KD_SENSOR_INIT_FUNCTION_STRUCT *list)
+{
+    unsigned int i;
+    u32 sensor_id;
+
+    if (stock_index >= ARRAY_SIZE(s7_sensor_ids))
+        return -EINVAL;
+
+    sensor_id = s7_sensor_ids[stock_index];
+    if (!sensor_id)
+        return -ENODEV;
+
+    for (i = 0; i < MAX_NUM_OF_SUPPORT_SENSOR && list[i].SensorInit; i++)
+        if (list[i].SensorId == sensor_id)
+            return i;
+
+    return -ENODEV;
+}
+#endif
+
 int kdSetDriver(unsigned int *pDrvIndex)
 {
     ACDK_KD_SENSOR_INIT_FUNCTION_STRUCT *pSensorList = NULL;
@@ -1432,6 +1461,15 @@ int kdSetDriver(unsigned int *pDrvIndex)
     drvIdx[i] = (pDrvIndex[i] & KDIMGSENSOR_DUAL_MASK_LSB);
     /*  */
     if (DUAL_CAMERA_NONE_SENSOR == g_invokeSocketIdx[i]) { continue; }
+#ifdef CONFIG_PROJECT_S7
+    {
+        int index = s7_sensor_driver_index(drvIdx[i], pSensorList);
+
+        if (index < 0)
+            return index;
+        drvIdx[i] = index;
+    }
+#endif
 #if 0
             if (DUAL_CAMERA_MAIN_SENSOR == g_invokeSocketIdx[i] || DUAL_CAMERA_SUB_SENSOR == g_invokeSocketIdx[i] || DUAL_CAMERA_MAIN_2_SENSOR == g_invokeSocketIdx[i]) {
             spin_lock(&kdsensor_drv_lock);
