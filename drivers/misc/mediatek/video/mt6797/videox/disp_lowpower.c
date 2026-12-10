@@ -961,9 +961,19 @@ void primary_display_sodi_rule_init(void)
 
 int primary_display_lowpower_init(void)
 {
-	/* B28C61 uses RDMA frame-done IRQs for hardware VSYNC in video mode. */
-	if (!strcmp(primary_get_lcm()->drv->name, "B28C61"))
+	if (!strcmp(primary_get_lcm()->drv->name, "B28C61")) {
+		/* Preserve the RDMA frame-done IRQ used for video-mode VSYNC. */
 		disp_helper_set_option(DISP_OPT_IDLEMGR_DISABLE_ROUTINE_IRQ, 0);
+
+		/*
+		 * Keep automatic scanout on the direct link. Switching back from
+		 * decouple can reprogram the OVL with layers from the previous
+		 * memory pass after their producer fences have been released.
+		 */
+		disp_helper_set_option(DISP_OPT_IDLEMGR_SWTCH_DECOUPLE, 0);
+		disp_helper_set_option(DISP_OPT_SMART_OVL, 0);
+		disp_helper_set_option(DISP_OPT_BYPASS_OVL, 0);
+	}
 
 	set_fps(primary_display_get_fps_nolock()/100);
 	backup_vfp_for_lp_cust(primary_get_lcm()->params->dsi.vertical_frontporch_for_low_power);
