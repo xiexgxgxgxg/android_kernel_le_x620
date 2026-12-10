@@ -3035,6 +3035,13 @@ static int primary_display_frame_update_kthread(void *data)
 	return 0;
 }
 
+static bool present_fence_uses_cmdq(void)
+{
+	return pgc->session_mode == DISP_SESSION_DIRECT_LINK_MODE &&
+	       primary_display_is_video_mode() && primary_display_cmdq_enabled() &&
+	       !strcmp(pgc->plcm->drv->name, "B28C61");
+}
+
 static int _present_fence_release_worker_thread(void *data)
 {
 	struct sched_param param = {.sched_priority = 87 };
@@ -3046,6 +3053,7 @@ static int _present_fence_release_worker_thread(void *data)
 	while (1) {
 		int fence_increment = 0;
 		int timeline_id;
+		unsigned int fence_idx;
 		disp_sync_info *layer_info;
 
 		wait_event_interruptible(primary_display_present_fence_wq,
@@ -3069,16 +3077,23 @@ static int _present_fence_release_worker_thread(void *data)
 		}
 
 		_primary_path_lock(__func__);
-		fence_increment = gPresentFenceIndex - layer_info->timeline->value;
+		fence_idx = gPresentFenceIndex;
+		if (present_fence_uses_cmdq()) {
+			/* VSync can arrive before the next frame's CMDQ writes. */
+			cmdqBackupReadSlot(pgc->cur_config_fence, timeline_id, &fence_idx);
+			if (fence_idx != gPresentFenceIndex)
+				atomic_set(&primary_display_present_fence_update_event, 1);
+		}
+		fence_increment = fence_idx - layer_info->timeline->value;
 		if (fence_increment > 0) {
 			timeline_inc(layer_info->timeline, fence_increment);
 			DISPPR_FENCE("R+/%s%d/L%d/id%d\n",
 				     disp_session_mode_spy(primary_session_id),
 				     DISP_SESSION_DEV(primary_session_id), timeline_id,
-				     gPresentFenceIndex);
+				     fence_idx);
 		}
 		MMProfileLogEx(ddp_mmp_get_events()->present_fence_release, MMProfileFlagPulse,
-			       gPresentFenceIndex, fence_increment);
+			       fence_idx, fence_increment);
 		_primary_path_unlock(__func__);
 
 		if (atomic_read(&od_trigger_kick)) {
@@ -5269,8 +5284,13 @@ int primary_display_frame_cfg(struct disp_frame_cfg_t *cfg)
 		dprec_start(trigger_event, proc_name, 0);
 	}
 
-	if (cfg->present_fence_idx != (unsigned int)-1)
+	if (cfg->present_fence_idx != (unsigned int)-1) {
+		/* Publish the fence after CMDQ has programmed this frame. */
+		if (present_fence_uses_cmdq())
+			cmdqRecBackupUpdateSlot(pgc->cmdq_handle_config, pgc->cur_config_fence,
+					    disp_sync_get_present_timeline_id(), cfg->present_fence_idx);
 		primary_display_update_present_fence(cfg->present_fence_idx);
+	}
 
 	primary_display_trigger_nolock(0, NULL, 0);
 
