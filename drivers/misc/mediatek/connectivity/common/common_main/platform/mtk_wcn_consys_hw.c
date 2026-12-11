@@ -192,11 +192,14 @@ INT32 mtk_wcn_consys_hw_reg_ctrl(UINT32 on, UINT32 co_clock_type)
 	WMT_PLAT_WARN_FUNC("CONSYS-HW-REG-CTRL(0x%08x),start\n", on);
 
 	if (on) {
+		bool is_mt6797 = mtk_wcn_consys_soc_chipid() == 0x6797;
+
 		WMT_PLAT_DBG_FUNC("++\n");
 		if (wmt_consys_ic_ops->consys_ic_hw_vcn18_ctrl)
 			wmt_consys_ic_ops->consys_ic_hw_vcn18_ctrl(ENABLE);
 
-		udelay(150);
+		/* Match the MT6797 vendor VCN18 settling time. */
+		udelay(is_mt6797 ? 240 : 150);
 
 		if (co_clock_type) {
 			WMT_PLAT_INFO_FUNC("co clock type(%d),turn on clk buf\n", co_clock_type);
@@ -228,7 +231,8 @@ INT32 mtk_wcn_consys_hw_reg_ctrl(UINT32 on, UINT32 co_clock_type)
 		if (wmt_consys_ic_ops->consys_ic_hw_power_ctrl)
 			wmt_consys_ic_ops->consys_ic_hw_power_ctrl(ENABLE);
 
-		udelay(10);
+		/* Allow the MT6797 connectivity domain to release memory power-down. */
+		udelay(is_mt6797 ? 30 : 10);
 
 		if (wmt_consys_ic_ops->consys_ic_ahb_clock_ctrl)
 			wmt_consys_ic_ops->consys_ic_ahb_clock_ctrl(ENABLE);

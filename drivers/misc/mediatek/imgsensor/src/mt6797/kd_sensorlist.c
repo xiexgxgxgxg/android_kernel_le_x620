@@ -75,6 +75,16 @@ struct clk *g_camclk_univpll2_d2;
 #define camera_info_size 128
 #define PDAF_DATA_SIZE 4096
 #define MAX_I2C_CMD_LEN          255
+
+/* The X620 stock HAL predates the timing-generator field. */
+struct legacy_sensor_mclk {
+	u8 on;
+	u32 freq;
+};
+
+#define KDIMGSENSORIOC_X_SET_LEGACY_MCLK_PLL \
+	_IOWR(IMGSENSORMAGIC, 60, struct legacy_sensor_mclk)
+
 char mtk_ccm_name[camera_info_size] = {0};
 static unsigned int gDrvIndex = 0;
 #ifdef CONFIG_MTK_SMI_EXT
@@ -2344,6 +2354,30 @@ inline static int adopt_CAMERA_HW_Control(void *pBuf)
 /*******************************************************************************
 * adopt_CAMERA_HW_FeatureControl
 ********************************************************************************/
+#if defined(CONFIG_COMPAT) && defined(CONFIG_PROJECT_S7)
+static MSDK_SENSOR_FEATURE_ENUM x620_sensor_feature(MSDK_SENSOR_FEATURE_ENUM feature,
+                                                   unsigned int len)
+{
+    /* The factory HAL uses the original MT6797 feature IDs and payload sizes. */
+    switch (feature) {
+    case 3058:
+        return len == 16 ? SENSOR_FEATURE_GET_DEFAULT_FRAME_RATE_BY_SCENARIO : feature;
+    case 3078:
+        return len == 4 ? SENSOR_FEATURE_SET_FRAMERATE : feature;
+    case 3079:
+        return len == 4 ? SENSOR_FEATURE_SET_HDR : feature;
+    case 3080:
+        return len == 16 ? SENSOR_FEATURE_GET_CROP_INFO : feature;
+    case 3081:
+        return len == 16 ? SENSOR_FEATURE_GET_VC_INFO : feature;
+    case 3088:
+        return len == 16 ? SENSOR_FEATURE_GET_SENSOR_PDAF_CAPACITY : feature;
+    default:
+        return feature;
+    }
+}
+#endif
+
 inline static int  adopt_CAMERA_HW_FeatureControl(void *pBuf)
 {
     ACDK_SENSOR_FEATURECONTROL_STRUCT *pFeatureCtrl = (ACDK_SENSOR_FEATURECONTROL_STRUCT *)pBuf;
@@ -2378,6 +2412,10 @@ inline static int  adopt_CAMERA_HW_FeatureControl(void *pBuf)
 			return -EFAULT;
 		}
 
+#if defined(CONFIG_COMPAT) && defined(CONFIG_PROJECT_S7)
+		if (is_compat_task())
+			pFeatureCtrl->FeatureId = x620_sensor_feature(pFeatureCtrl->FeatureId, FeatureParaLen);
+#endif
 		pFeaturePara = kmalloc(FeatureParaLen, GFP_KERNEL);
 		if (NULL == pFeaturePara) {
 			PK_ERR(" ioctl allocate mem failed\n");
@@ -3773,6 +3811,7 @@ static long CAMERA_HW_Ioctl_Compat(struct file *filp, unsigned int cmd, unsigned
     case KDIMGSENSORIOC_X_RELEASE_I2C_TRIGGER_LOCK:
     case KDIMGSENSORIOC_X_SET_SHUTTER_GAIN_WAIT_DONE:
     case KDIMGSENSORIOC_X_SET_MCLK_PLL:
+    case KDIMGSENSORIOC_X_SET_LEGACY_MCLK_PLL:
     case KDIMGSENSORIOC_X_SET_CURRENT_SENSOR:
     case KDIMGSENSORIOC_X_SET_GPIO:
     case KDIMGSENSORIOC_X_GET_ISP_CLK:
@@ -3885,6 +3924,17 @@ static long CAMERA_HW_Ioctl(
     case KDIMGSENSORIOC_X_SET_MCLK_PLL:
         i4RetValue = kdSetSensorMclk(pBuff);
         break;
+
+    case KDIMGSENSORIOC_X_SET_LEGACY_MCLK_PLL: {
+        const struct legacy_sensor_mclk *legacy = pBuff;
+        ACDK_SENSOR_MCLK_STRUCT mclk = {
+            .on = legacy->on,
+            .freq = legacy->freq,
+        };
+
+        i4RetValue = kdSetSensorMclk((int *)&mclk);
+        break;
+    }
 
     case KDIMGSENSORIOC_X_SET_GPIO:
         i4RetValue = kdSetSensorGpio(pBuff);

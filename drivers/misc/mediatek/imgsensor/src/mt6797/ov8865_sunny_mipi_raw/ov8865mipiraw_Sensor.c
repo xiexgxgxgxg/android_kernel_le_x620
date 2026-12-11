@@ -1325,7 +1325,8 @@ static void sensor_init(void)
 
 	write_cmos_sensor(0x4000,0xf1);// ; our range trig en, format chg en, gan chg en, exp chg en, median en
 	write_cmos_sensor(0x4001,0x14);// ; left 32 column, final BLC offset limitation enable
-	write_cmos_sensor(0x4005,0x40);// ; BLC target  // old 0x10
+	/* Match the black level of 16 reported by the X620 camera HAL. */
+	write_cmos_sensor(0x4005, 0x10);
 
 	write_cmos_sensor(0x4006,0x04);// ;revise for ZSD ON/OFF unstable,MTK
 	write_cmos_sensor(0x4007,0x04);// ; 
@@ -2269,9 +2270,7 @@ static kal_uint32 get_imgsensor_id(UINT32 *sensor_id)
 	kal_uint8 i = 0;
 	kal_uint8 retry = 1;
 
-	write_cmos_sensor(0x0103,0x01);// Reset sensor
-    mdelay(2);
-	
+	/* The HAL may query the ID while the sensor is streaming. */
 	//module have defferent  i2c address;
 	while (imgsensor_info.i2c_addr_table[i] != 0xff) {
 		spin_lock(&imgsensor_drv_lock);
