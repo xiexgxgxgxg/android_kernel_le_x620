@@ -199,6 +199,16 @@ void usbc_enable_hw(int enable)
 }
 EXPORT_SYMBOL_GPL(usbc_enable_hw);
 
+static struct pinctrl_state *audio_on, *audio_off;
+
+int x620_audio_mux(bool enable)
+{
+	if (IS_ERR_OR_NULL(audio_on) || IS_ERR_OR_NULL(audio_off))
+		return -ENODEV;
+	return pinctrl_select_state(g_typc_driver.pinctrl,
+				    enable ? audio_on : audio_off);
+}
+
 static int usbc_pinctrl_probe(struct platform_device *pdev)
 {
     int ret;
@@ -256,6 +266,8 @@ static int usbc_pinctrl_probe(struct platform_device *pdev)
     else
         fusb_printk(K_INFO, "Find gpio_en_high\n");
 
+    audio_on = pinctrl_lookup_state(g_typc_driver.pinctrl, "audio_on");
+    audio_off = pinctrl_lookup_state(g_typc_driver.pinctrl, "audio_off");
     fusb_printk(K_INFO, "Finish parsing pinctrl\n");
     return 0;
 }

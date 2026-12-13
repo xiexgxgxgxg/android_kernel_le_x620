@@ -777,7 +777,7 @@ static void init_lcm_registers(void)
 	{
 		data = 0xff & reg_init[i][1];
 		data_array[1]= 0xffff & ((data << 8) | (0xff & reg_init[i][0]));
-		printk("i = %d,data_array[0] = %x,data_array[1]=%08x\n",i,data_array[0],data_array[1]);	
+
 		dsi_set_cmdq(data_array,2,1);
 	}
     printk("lsm reg");

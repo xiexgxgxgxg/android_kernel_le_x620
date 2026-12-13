@@ -116,6 +116,10 @@ static void tusb320_check_type(u8 reg9)
                 usbc_conn_state, reg9 >> 6);
 }
 
+extern int x620_audio_mux(bool enable);
+extern void x620_typec_accdet(bool inserted);
+static bool analog_active;
+
 void tusb320_eint_work(struct work_struct *data)
 {
     struct tusb320_typc *typec = container_of(to_delayed_work(data),
@@ -125,12 +129,22 @@ void tusb320_eint_work(struct work_struct *data)
 
     mutex_lock(&typec->fsm_lock);
 
-    tusb320_read(regInterrupt, 1, &reg9);
+    if (tusb320_read(regInterrupt, 1, &reg9) != 1) {
+        mutex_unlock(&typec->fsm_lock);
+        return;
+    }
     tusb_printk(K_INFO, "interrupt 0x%02x, orient=%d\n",
                 reg9, (reg9 >> 5) & 1);
 
     tusb320_check_type(reg9);
 
+    if (analog_active && usbc_conn_state != AudioAccessory &&
+        usbc_conn_state != AudioChargedThruAccessory) {
+        x620_typec_accdet(false);
+        if (x620_audio_mux(false))
+            pr_err("X620: cannot restore USB mux\n");
+        analog_active = false;
+    }
     switch (usbc_conn_state) {
     case Unattached:
         trigger_driver(DEVICE_TYPE, DISABLE, DONT_CARE);
@@ -150,12 +164,16 @@ void tusb320_eint_work(struct work_struct *data)
         break;
 
     case AudioAccessory:
-	case AudioChargedThruAccessory:
-		trigger_driver(DEVICE_TYPE, DISABLE, DONT_CARE);
-		msleep(50);
-		trigger_driver(HOST_TYPE, ENABLE, DONT_CARE);
-		tusb_printk(K_INFO, "Audio accessory: switched to HOST mode\n");
-		break;
+    case AudioChargedThruAccessory:
+        trigger_driver(HOST_TYPE, DISABLE, DONT_CARE);
+        trigger_driver(DEVICE_TYPE, DISABLE, DONT_CARE);
+        if (!analog_active && !x620_audio_mux(true)) {
+            msleep(30);
+            x620_typec_accdet(true);
+            analog_active = true;
+            pr_info("X620: Type-C analog audio connected\n");
+        }
+        break;
     case UnsupportedAccessory:
         tusb_printk(K_INFO, "accessory\n");
         break;

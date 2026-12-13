@@ -1724,10 +1724,13 @@ pins_cmd_dat {
 
 &usb_c_pinctrl {
 	/* On the X620, GPIO251 is the GNSS LNA enable. */
-	pinctrl-names = "default", "eint_init";
+	pinctrl-names = "default", "eint_init", "audio_off", "audio_on";
 
 	pinctrl-0 = <&usb_typec_default>;
 	pinctrl-1 = <&usb_typec_eint_init>;
+	/* Use the board's existing USB/audio mux states (GPIO108). */
+	pinctrl-2 = <&gpio_anx_pwr_en_high1>;
+	pinctrl-3 = <&gpio_cable_detect_init1>;
 	status = "okay";
 };
 

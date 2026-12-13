@@ -472,6 +472,18 @@ static void accdet_eint_work_callback(struct work_struct *work)
 #endif
 }
 
+/* The X620 has no mechanical jack switch. Hand Type-C attach/detach
+ * to the normal PMIC workqueue for mic detection, buttons and h2w. */
+void x620_typec_accdet(bool inserted)
+{
+	if (!accdet_eint_workqueue || !cust_headset_settings)
+		return;
+	cur_eint_state = inserted ? EINT_PIN_PLUG_IN : EINT_PIN_PLUG_OUT;
+	if (inserted)
+		mod_timer(&micbias_timer, jiffies + MICBIAS_DISABLE_TIMER);
+	queue_work(accdet_eint_workqueue, &accdet_eint_work);
+}
+
 static irqreturn_t accdet_eint_func(int irq, void *data)
 {
 	int ret = 0;

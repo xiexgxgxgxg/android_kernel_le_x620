@@ -1607,11 +1607,7 @@ int BattVoltToTemp(int dwVolt)
 	bm_debug("[BattVoltToTemp] %d\n", RBAT_PULL_UP_R);
 #endif
 
-  #if 1//jackymao
-    return 25;
-  #else
 	return sBaTTMP;
-  #endif
 }
 
 int force_get_tbat(kal_bool update)
