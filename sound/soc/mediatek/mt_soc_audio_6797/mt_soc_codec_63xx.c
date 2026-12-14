@@ -2836,12 +2836,24 @@ static int Handset_PGA_Set(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_va
 	return 0;
 }
 
+/*
+ * The EUI DRE unmute path can request index 0 (+8 dB) even after
+ * selecting a lower gain for the connected analog accessory. Keep the
+ * headset within the board limit on both channels. The PMIC encodes
+ * the final mixer item (mute) as 0x1f, outside the ALSA enum.
+ */
+#define X620_HP_MIN_INDEX 18 /* -10 dB */
+static unsigned int x620_hp_mixer_index(unsigned int reg)
+{
+	return reg == 0x1f ? ARRAY_SIZE(DAC_DL_PGA_Headset_GAIN) - 1 : reg;
+}
+
 static int Headset_PGAL_Get(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_value *ucontrol)
 {
 	pr_aud("Headset_PGAL_Get = %d\n",
 	       mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_HPOUTL]);
-	ucontrol->value.integer.value[0] =
-	    mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_HPOUTL];
+	ucontrol->value.integer.value[0] = x620_hp_mixer_index(
+		mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_HPOUTL]);
 	return 0;
 }
 
@@ -2859,6 +2871,8 @@ static int Headset_PGAL_Set(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_v
 
 	if (index == (ARRAY_SIZE(DAC_DL_PGA_Headset_GAIN) - 1))
 		index = 0x1f;
+	else if (index < X620_HP_MIN_INDEX)
+		index = X620_HP_MIN_INDEX;
 
 	Ana_Set_Reg(ZCD_CON2, index, 0x001f);
 	mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_HPOUTL] = index;
@@ -2869,8 +2883,8 @@ static int Headset_PGAR_Get(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_v
 {
 	pr_aud("Headset_PGAR_Get = %d\n",
 	       mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_HPOUTR]);
-	ucontrol->value.integer.value[0] =
-	    mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_HPOUTR];
+	ucontrol->value.integer.value[0] = x620_hp_mixer_index(
+		mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_HPOUTR]);
 	return 0;
 }
 
@@ -2888,6 +2902,8 @@ static int Headset_PGAR_Set(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_v
 
 	if (index == (ARRAY_SIZE(DAC_DL_PGA_Headset_GAIN) - 1))
 		index = 0x1f;
+	else if (index < X620_HP_MIN_INDEX)
+		index = X620_HP_MIN_INDEX;
 
 	Ana_Set_Reg(ZCD_CON2, index << 7, 0x0f80);
 	mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_HPOUTR] = index;
@@ -5314,8 +5330,8 @@ void InitCodecDefault(void)
 	mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_MICAMP2] = 3;
 	mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_MICAMP3] = 3;
 	mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_MICAMP4] = 3;
-	mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_HPOUTR] = 8;
-	mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_HPOUTR] = 8;
+	mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_HPOUTL] = X620_HP_MIN_INDEX;
+	mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_HPOUTR] = X620_HP_MIN_INDEX;
 
 	mCodec_data->mAudio_Ana_Mux[AUDIO_ANALOG_MUX_IN_MIC1] =
 	    AUDIO_ANALOG_AUDIOANALOG_INPUT_PREAMP;
