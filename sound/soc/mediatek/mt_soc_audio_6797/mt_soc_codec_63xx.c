@@ -1616,86 +1616,20 @@ static void TurnOffDacPower(void)
 	audckbufEnable(false);
 }
 
-static bool is_valid_hp_pga_idx(int reg_idx)
+/* Playback gain is already limited by the mixer. Preload both channels
+ * before enabling HPL/HPR and mute them before power-down. The generic
+ * ramp through 0 dB would briefly exceed the X620 gain limit by 10 dB.
+ * Keep the separate zero-gain setting for impedance measurement.
+ */
+static void x620_hp_playback_gain(bool enable)
 {
-	return (reg_idx >= 0 && reg_idx <= 0x12) || reg_idx == 0x1f;
-}
+	unsigned int left = 0x1f, right = 0x1f;
 
-static void HeadsetVoloumeRestore(void)
-{
-	int index = 0, oldindex = 0, offset = 0, count = 1, reg_idx;
-
-	/*pr_warn("%s\n", __func__);*/
-	index = 8;
-	oldindex = mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_HPOUTR];
-	if (index > oldindex) {
-		pr_aud("index = %d oldindex = %d\n", index, oldindex);
-		offset = index - oldindex;
-		while (offset > 0) {
-			reg_idx = oldindex + count;
-			if (is_valid_hp_pga_idx(reg_idx)) {
-				Ana_Set_Reg(ZCD_CON2,
-					    (reg_idx << 7) | reg_idx,
-					    0xf9f);
-			}
-			offset--;
-			count++;
-			udelay(100);
-		}
-	} else {
-		pr_aud("index = %d oldindex = %d\n", index, oldindex);
-		offset = oldindex - index;
-		while (offset > 0) {
-			reg_idx = oldindex - count;
-			if (is_valid_hp_pga_idx(reg_idx)) {
-				Ana_Set_Reg(ZCD_CON2,
-					    (reg_idx << 7) | reg_idx,
-					    0xf9f);
-			}
-			offset--;
-			count++;
-			udelay(100);
-		}
+	if (enable) {
+		left = mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_HPOUTL];
+		right = mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_HPOUTR];
 	}
-	Ana_Set_Reg(ZCD_CON2, 0x408, 0xf9f);
-}
-
-static void HeadsetVoloumeSet(void)
-{
-	int index = 0, oldindex = 0, offset = 0, count = 1, reg_idx;
-	/* pr_warn("%s\n", __func__); */
-	index = mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_HPOUTR];
-	oldindex = 8;
-	if (index > oldindex) {
-		pr_aud("index = %d oldindex = %d\n", index, oldindex);
-		offset = index - oldindex;
-		while (offset > 0) {
-			reg_idx = oldindex + count;
-			if (is_valid_hp_pga_idx(reg_idx)) {
-				Ana_Set_Reg(ZCD_CON2,
-					(reg_idx << 7) | reg_idx,
-					    0xf9f);
-			}
-			offset--;
-			count++;
-			udelay(200);
-		}
-	} else {
-		pr_aud("index = %d oldindex = %d\n", index, oldindex);
-		offset = oldindex - index;
-		while (offset > 0) {
-			reg_idx = oldindex - count;
-			if (is_valid_hp_pga_idx(reg_idx)) {
-				Ana_Set_Reg(ZCD_CON2,
-					    (reg_idx << 7) | reg_idx,
-					    0xf9f);
-			}
-			offset--;
-			count++;
-			udelay(200);
-		}
-	}
-	Ana_Set_Reg(ZCD_CON2, (index << 7) | (index), 0xf9f);
+	Ana_Set_Reg(ZCD_CON2, (right << 7) | left, 0x0f9f);
 }
 
 static void Hp_Zcd_Enable(bool _enable)
@@ -1717,6 +1651,48 @@ static void Hp_Zcd_Enable(bool _enable)
 	}
 }
 
+#ifdef CONFIG_MTK_ACCDET
+extern void x620_headphone_power(bool enable);
+extern int x620_mic_route(void);
+#else
+static inline void x620_headphone_power(bool enable) { }
+static inline int x620_mic_route(void) { return 0; }
+#endif
+
+/* Preserve the HAL's requested gain. Only lift the headset preamp while
+ * the reverse accessory uses the shared playback contact. */
+bool x620_headset_capture(void)
+{
+	return mCodec_data &&
+		READ_ONCE(mCodec_data->mAudio_Ana_DevicePower[AUDIO_ANALOG_DEVICE_IN_ADC1]) &&
+		READ_ONCE(mCodec_data->mAudio_Ana_Mux[AUDIO_MICSOURCE_MUX_IN_1]) == 1 &&
+		READ_ONCE(mCodec_data->mAudio_Ana_Mux[AUDIO_ANALOG_MUX_IN_PREAMP_1]) == 2;
+}
+
+static bool x620_playback_contact;
+
+static int x620_mic_index(int index)
+{
+	if (READ_ONCE(x620_playback_contact) &&
+	    mCodec_data->mAudio_Ana_Mux[AUDIO_MICSOURCE_MUX_IN_1] == 1 &&
+	    index >= 3 && index < 5)
+		return index + 1;
+	return index;
+}
+
+static void x620_set_output(bool enable)
+{
+	bool old = x620_playback_contact;
+
+	x620_headphone_power(enable);
+	WRITE_ONCE(x620_playback_contact, enable && x620_mic_route() != 0);
+	if ((old || x620_playback_contact) && x620_headset_capture()) {
+		int index = mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_MICAMP1];
+
+		Ana_Set_Reg(AUDENC_ANA_CON0, x620_mic_index(index) << 8, 0x0700);
+	}
+}
+
 static void Audio_Amp_Change(int channels, bool enable)
 {
 	if (enable) {
@@ -1730,6 +1706,7 @@ static void Audio_Amp_Change(int channels, bool enable)
 			pr_warn("%s\n", __func__);
 
 			/* switch to ground to de pop-noise */
+			x620_set_output(true);
 			HP_Switch_to_Ground();
 
 			Ana_Set_Reg(AUDDEC_ANA_CON9, 0xA155, 0xA000);
@@ -1767,7 +1744,7 @@ static void Audio_Amp_Change(int channels, bool enable)
 			/* Enable Audio DAC  */
 
 			/* Apply digital DC compensation value to DAC */
-			setHpGainZero();
+			x620_hp_playback_gain(true);
 			SetDcCompenSation();
 
 			Ana_Set_Reg(AUDDEC_ANA_CON0, 0xF49F, 0xffff);
@@ -1790,9 +1767,6 @@ static void Audio_Amp_Change(int channels, bool enable)
 
 			/* HP output swtich release to normal output */
 			HP_Switch_to_Release();
-
-			/* apply volume setting */
-			HeadsetVoloumeSet();
 		}
 
 	} else {
@@ -1804,12 +1778,7 @@ static void Audio_Amp_Change(int channels, bool enable)
 			/* Disable AUD_ZCD */
 			Hp_Zcd_Enable(false);
 
-			HeadsetVoloumeRestore();
-			/* Set HPR/HPL gain as -1dB, step by step */
-
-			/* Ana_Set_Reg(ZCD_CON2, 0x0F9F, 0xffff); */
-			/* Set HPR/HPL gain as minimum (~ -40dB) */
-			setHpGainZero();
+			x620_hp_playback_gain(false);
 
 			/* switch to ground to de pop-noise */
 			HP_Switch_to_Ground();
@@ -1818,6 +1787,7 @@ static void Audio_Amp_Change(int channels, bool enable)
 			/* Disable HPR/HPL */
 			Ana_Set_Reg(AUDDEC_ANA_CON0, 0xE00F, 0xffff);
 			/* HPR/HPL mux to open */
+			x620_set_output(false);
 
 			EnableDcCompensation(false);
 
@@ -2399,6 +2369,7 @@ static void Headset_Speaker_Amp_Change(bool enable)
 		pr_warn("%s\n", __func__);
 
 		/* switch to ground to de pop-noise */
+		x620_set_output(true);
 		HP_Switch_to_Ground();
 
 		Ana_Set_Reg(AUDDEC_ANA_CON9, 0xA155, 0xA000);
@@ -2447,7 +2418,7 @@ static void Headset_Speaker_Amp_Change(bool enable)
 		/* Enable LOL */
 
 		/* Apply digital DC compensation value to DAC */
-		setHpGainZero();
+		x620_hp_playback_gain(true);
 		SetDcCompenSation();
 		Ana_Set_Reg(AUDDEC_ANA_CON0, 0xEA9F, 0xffff);
 		/* Switch HP MUX to audio DAC */
@@ -2469,14 +2440,9 @@ static void Headset_Speaker_Amp_Change(bool enable)
 
 		/* HP output swtich release to normal output */
 		HP_Switch_to_Release();
-
-		/* apply volume setting */
-		HeadsetVoloumeSet();
 		Apply_Speaker_Gain();
 	} else {
-		HeadsetVoloumeRestore();
-		/* Set HPR/HPL gain as 0dB, step by step */
-		setHpGainZero();
+		x620_hp_playback_gain(false);
 
 		HP_Switch_to_Ground();
 		/* switch to ground to de pop-noise */
@@ -2489,6 +2455,7 @@ static void Headset_Speaker_Amp_Change(bool enable)
 		/* Disable HPR/HPL */
 		Ana_Set_Reg(AUDDEC_ANA_CON0, 0xE00F, 0xffff);
 		/* HPR/HPL mux to open */
+		x620_set_output(false);
 
 		HP_Switch_to_Release();
 		/* HP output swtich release to normal output */
@@ -3018,7 +2985,7 @@ void SetMicPGAGain(void)
 
 	index = mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_MICAMP1];
 	pr_aud("%s  AUDIO_ANALOG_VOLUME_MICAMP1 index =%d\n", __func__, index);
-	Ana_Set_Reg(AUDENC_ANA_CON0, index << 8, 0x0700);
+	Ana_Set_Reg(AUDENC_ANA_CON0, x620_mic_index(index) << 8, 0x0700);
 	index = mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_MICAMP2];
 	Ana_Set_Reg(AUDENC_ANA_CON1, index << 8, 0x0700);
 
@@ -4540,7 +4507,7 @@ static int Audio_PGA1_Set(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_val
 		return -EINVAL;
 	}
 	index = ucontrol->value.integer.value[0];
-	Ana_Set_Reg(AUDENC_ANA_CON0, (index << 8), 0x0700);
+	Ana_Set_Reg(AUDENC_ANA_CON0, x620_mic_index(index) << 8, 0x0700);
 	mCodec_data->mAudio_Ana_Volume[AUDIO_ANALOG_VOLUME_MICAMP1] =
 	    ucontrol->value.integer.value[0];
 	return 0;

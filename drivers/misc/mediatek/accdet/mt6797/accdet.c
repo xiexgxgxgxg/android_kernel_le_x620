@@ -6,6 +6,7 @@
 #include <linux/timer.h>
 #include <linux/of.h>
 #include <linux/of_irq.h>
+#include <linux/pinctrl/consumer.h>
 
 #define DEBUG_THREAD 1
 
@@ -48,6 +49,10 @@ static int show_icon_delay;
 unsigned char ts3a225e_reg_value[7] = { 0 };
 unsigned char ts3a225e_connector_type = TS3A225E_CONNECTOR_NONE;
 #endif
+/* X620 has a Type-C accessory interrupt instead of a jack contact. */
+static bool typec_jack;
+static struct pinctrl *hp_pins;
+static struct pinctrl_state *hp_normal, *hp_swapped;
 static int eint_accdet_sync_flag;
 static int g_accdet_first = 1;
 static bool IRQ_CLR_FLAG;
@@ -194,18 +199,174 @@ static void pmic_pwrap_write(unsigned int addr, unsigned int wdata)
 
 static int Accdet_PMIC_IMM_GetOneChannelValue(int deCount)
 {
-	unsigned int vol_val = 0;
+	int i, mv;
+	u32 raw;
 
 	pmic_pwrap_write(ACCDET_AUXADC_CTL_SET, ACCDET_CH_REQ_EN);
-	mdelay(3);
-	while ((pmic_pwrap_read(ACCDET_AUXADC_REG) & ACCDET_DATA_READY) != ACCDET_DATA_READY)
-		;
-	/*wait AUXADC data ready*/
-	vol_val = (pmic_pwrap_read(ACCDET_AUXADC_REG) & ACCDET_DATA_MASK);
-	vol_val = (vol_val * 1800) / 4096;	/*mv*/
-	vol_val -= accdet_auxadc_offset;
-	ACCDET_DEBUG("ACCDET accdet_auxadc_offset: %d mv, MIC_Voltage1 = %d mv!\n\r", accdet_auxadc_offset, vol_val);
-	return vol_val;
+	usleep_range(3000, 3500);
+	for (i = 0; i < 10; i++) {
+		raw = pmic_pwrap_read(ACCDET_AUXADC_REG);
+		if (raw & ACCDET_DATA_READY) {
+			mv = (raw & ACCDET_DATA_MASK) * 1800 / 4096;
+			return max(0, mv - accdet_auxadc_offset);
+		}
+		usleep_range(500, 1000);
+	}
+	return -ETIMEDOUT;
+}
+
+static void x620_hp_init(struct device *dev)
+{
+	struct pinctrl *pins;
+
+	typec_jack = of_property_read_bool(dev->of_node, "leeco,typec-jack");
+	if (!typec_jack)
+		return;
+
+	pins = devm_pinctrl_get(dev);
+	if (IS_ERR(pins))
+		goto fail;
+	hp_normal = pinctrl_lookup_state(pins, "hp_sw_low");
+	hp_swapped = pinctrl_lookup_state(pins, "hp_sw_high");
+	if (IS_ERR(hp_normal) || IS_ERR(hp_swapped) ||
+	    pinctrl_select_state(pins, hp_normal))
+		goto fail;
+
+	hp_pins = pins;
+	return;
+fail:
+	dev_warn(dev, "X620: headset contact switch unavailable\n");
+}
+
+static void x620_hp_reset(void)
+{
+	if (hp_pins && pinctrl_select_state(hp_pins, hp_normal))
+		pr_warn("X620: cannot restore headset contacts\n");
+}
+
+/* The PMIC comparator has a longer debounce than the contact switch.
+ * Keep the intermediate AB=00 private until the microphone bias settles.
+ * Only run for a new plug, never for an inline button press.
+ */
+#define MD_KEY (0x02)
+#define X620_MIC_MV 400
+static bool x620_reverse, x620_amp, x620_on_return;
+static bool x620_key_down, x620_armed;
+static unsigned int x620_streak;
+static unsigned long x620_settle;
+static void x620_read_remote(struct work_struct *work);
+static DECLARE_DELAYED_WORK(x620_remote_work, x620_read_remote);
+static int x620_idle_mv = -1;
+
+/* 0: native input, 1: return contact, 2: switching. */
+int x620_mic_route(void)
+{
+	if (!READ_ONCE(x620_reverse) || READ_ONCE(cable_type) != HEADSET_MIC ||
+	    READ_ONCE(cur_eint_state) != EINT_PIN_PLUG_IN)
+		return 0;
+	if (time_before(jiffies, READ_ONCE(x620_settle)))
+		return 2;
+	return READ_ONCE(x620_on_return) ? 1 : 0;
+}
+
+/* Switch only with the output stage off. The reversed headset needs
+ * the mic contact for standby and the other contact for playback.
+ * Keep the contact change private to ACCDET, with no Android reroute.
+ */
+static void x620_route_locked(bool playback)
+{
+	if (x620_on_return == playback)
+		return;
+	if (pinctrl_select_state(hp_pins, playback ? hp_normal : hp_swapped))
+		return;
+	WRITE_ONCE(x620_on_return, playback);
+	WRITE_ONCE(x620_settle, jiffies + msecs_to_jiffies(145));
+	x620_streak = 0;
+	x620_armed = false;
+	if (cur_key) {
+		send_key_event(cur_key, 0);
+		cur_key = 0;
+	}
+	if (x620_key_down) {
+		send_key_event(MD_KEY, 0);
+		x620_key_down = false;
+	}
+	accdet_status = MIC_BIAS;
+	if (playback)
+		mod_delayed_work(system_wq, &x620_remote_work, msecs_to_jiffies(100));
+	usleep_range(4000, 5000);
+}
+
+void x620_headphone_power(bool enable)
+{
+	if (!typec_jack || !hp_pins)
+		return;
+	mutex_lock(&accdet_eint_irq_sync_mutex);
+	x620_amp = enable;
+	if (x620_reverse && eint_accdet_sync_flag &&
+	    READ_ONCE(cur_eint_state) == EINT_PIN_PLUG_IN)
+		x620_route_locked(enable);
+	mutex_unlock(&accdet_eint_irq_sync_mutex);
+}
+
+static int x620_detect_contacts(int ab)
+{
+	int before, after, i, stable = 0;
+	bool swapped = false;
+
+	if (!hp_pins || ab > 1 || READ_ONCE(cur_eint_state) != EINT_PIN_PLUG_IN)
+		return ab;
+	WRITE_ONCE(x620_on_return, false);
+	x620_idle_mv = -1;
+	before = Accdet_PMIC_IMM_GetOneChannelValue(1);
+	if (before < 0 || READ_ONCE(cur_eint_state) != EINT_PIN_PLUG_IN)
+		return ab;
+	if (ab == 1) {
+		x620_idle_mv = before;
+		return ab;
+	}
+
+	/* AB cannot advance while the pending interrupt is held clear. */
+	pmic_pwrap_write(ACCDET_IRQ_STS, pmic_pwrap_read(ACCDET_IRQ_STS) & ~IRQ_CLR_BIT);
+	if (before < X620_MIC_MV) {
+		if (pinctrl_select_state(hp_pins, hp_swapped))
+			return ab;
+		swapped = true;
+		msleep(10);
+	}
+
+	/* A low-to-high transition is provisional. Confirm the voltage
+	 * and comparator on the new contacts before reporting to Android.
+	 */
+	for (i = 0; i < 8; i++) {
+		if (READ_ONCE(cur_eint_state) != EINT_PIN_PLUG_IN)
+			return 3;
+		after = Accdet_PMIC_IMM_GetOneChannelValue(1);
+		if (after >= X620_MIC_MV)
+			stable++;
+		else
+			stable = 0;
+		ab = (pmic_pwrap_read(ACCDET_STATE_RG) >> 6) & 3;
+		if (stable >= 2 && ab == 1) {
+			x620_idle_mv = after;
+			if (swapped) {
+				mutex_lock(&accdet_eint_irq_sync_mutex);
+				WRITE_ONCE(x620_settle, jiffies);
+				WRITE_ONCE(x620_reverse, true);
+				if (x620_amp && eint_accdet_sync_flag &&
+				    READ_ONCE(cur_eint_state) == EINT_PIN_PLUG_IN)
+					x620_route_locked(true);
+				mutex_unlock(&accdet_eint_irq_sync_mutex);
+			}
+			return 1;
+		}
+		msleep(20);
+	}
+	if (swapped) {
+		x620_hp_reset();
+		msleep(20);
+	}
+	return READ_ONCE(cur_eint_state) == EINT_PIN_PLUG_IN ? 0 : 3;
 }
 
 #ifdef CONFIG_ACCDET_PIN_SWAP
@@ -254,7 +415,7 @@ static inline void enable_accdet(u32 state_swctrl)
 
 static inline void disable_accdet(void)
 {
-	int irq_temp = 0;
+	int irq_temp = 0, retries = 5;
 
 	/*sync with accdet_irq_handler set clear accdet irq bit to avoid  set clear accdet irq bit after disable accdet
 	disable accdet irq*/
@@ -262,7 +423,7 @@ static inline void disable_accdet(void)
 	clear_accdet_interrupt();
 	udelay(200);
 	mutex_lock(&accdet_eint_irq_sync_mutex);
-	while (pmic_pwrap_read(ACCDET_IRQ_STS) & IRQ_STATUS_BIT) {
+	while ((pmic_pwrap_read(ACCDET_IRQ_STS) & IRQ_STATUS_BIT) && retries--) {
 		ACCDET_DEBUG("[Accdet]check_cable_type: Clear interrupt on-going....\n");
 		msleep(20);
 	}
@@ -273,6 +434,12 @@ static inline void disable_accdet(void)
 	/*disable ACCDET unit*/
 	ACCDET_DEBUG("accdet: disable_accdet\n");
 	pre_state_swctrl = pmic_pwrap_read(ACCDET_STATE_SWCTRL);
+	if (typec_jack) {
+		pmic_pwrap_write(ACCDET_STATE_SWCTRL, 0);
+		pmic_pwrap_write(ACCDET_CTRL, ACCDET_DISABLE);
+		pmic_pwrap_write(TOP_CKPDN_SET, RG_ACCDET_CLK_SET);
+		return;
+	}
 #ifdef CONFIG_ACCDET_EINT
 	pmic_pwrap_write(ACCDET_STATE_SWCTRL, 0);
 	pmic_pwrap_write(ACCDET_CTRL, ACCDET_DISABLE);
@@ -367,6 +534,19 @@ static void accdet_eint_work_callback(struct work_struct *work)
 		eint_accdet_sync_flag = 0;
 		mutex_unlock(&accdet_eint_irq_sync_mutex);
 		del_timer_sync(&micbias_timer);
+		if (typec_jack) {
+			cancel_work_sync(&accdet_disable_work);
+			cancel_work_sync(&accdet_work);
+			cancel_delayed_work_sync(&x620_remote_work);
+			mutex_lock(&accdet_eint_irq_sync_mutex);
+			WRITE_ONCE(x620_reverse, false);
+			WRITE_ONCE(x620_on_return, false);
+			if (x620_key_down)
+				send_key_event(MD_KEY, 0);
+			x620_key_down = false;
+			x620_hp_reset();
+			mutex_unlock(&accdet_eint_irq_sync_mutex);
+		}
 #ifdef CONFIG_ACCDET_PIN_RECOGNIZATION
 		show_icon_delay = 0;
 		cable_pin_recognition = 0;
@@ -478,7 +658,12 @@ void x620_typec_accdet(bool inserted)
 {
 	if (!accdet_eint_workqueue || !cust_headset_settings)
 		return;
-	cur_eint_state = inserted ? EINT_PIN_PLUG_IN : EINT_PIN_PLUG_OUT;
+	if (typec_jack) {
+		flush_work(&accdet_eint_work);
+		if (!!READ_ONCE(cur_eint_state) == inserted)
+			return;
+	}
+	WRITE_ONCE(cur_eint_state, inserted ? EINT_PIN_PLUG_IN : EINT_PIN_PLUG_OUT);
 	if (inserted)
 		mod_timer(&micbias_timer, jiffies + MICBIAS_DISABLE_TIMER);
 	queue_work(accdet_eint_workqueue, &accdet_eint_work);
@@ -608,7 +793,7 @@ static inline int accdet_setup_eint(struct platform_device *accdet_device)
 static DEFINE_MUTEX(accdet_multikey_mutex);
 #define NO_KEY			 (0x0)
 #define UP_KEY			 (0x01)
-#define MD_KEY			(0x02)
+
 #define DW_KEY			 (0x04)
 #define AS_KEY			 (0x08)
 
@@ -672,17 +857,77 @@ static void send_key_event(int keycode, int flag)
 	}
 }
 
+/* Reject a transient at the remote contact without delaying key release. */
+static int x620_sample_key(void)
+{
+	int a, b, c;
+
+	a = Accdet_PMIC_IMM_GetOneChannelValue(1);
+	b = Accdet_PMIC_IMM_GetOneChannelValue(1);
+	c = Accdet_PMIC_IMM_GetOneChannelValue(1);
+	if (a < 0 || b < 0 || c < 0)
+		return -ETIMEDOUT;
+	return clamp(c, min(a, b), max(a, b));
+}
+
+/* On the bundled one-button remote the bias is near 635 mV. Enabling
+ * the headphone amp shifts the closed contact from ~95 to ~385 mV.
+ * Keep the normal resistor ladder for headsets outside this range.
+ */
+static int x620_remote_key(int idle, int mv)
+{
+	if (idle >= 600 && idle <= 675 && mv >= 0 && mv <= 450)
+		return MD_KEY;
+	return key_check(mv);
+}
+
+/* With reversed contacts the comparator stays in AB=00 during playback.
+ * Idle is 258 mV, hook is 376 mV. Require a released baseline first.
+ * Sample only while this route is powered. Reject isolated excursions.
+ */
+static void x620_read_remote(struct work_struct *work)
+{
+	int mv;
+	bool down;
+
+	mutex_lock(&accdet_eint_irq_sync_mutex);
+	if (!x620_on_return || !x620_reverse || !x620_amp ||
+	    !eint_accdet_sync_flag || READ_ONCE(cur_eint_state) != EINT_PIN_PLUG_IN)
+		goto out;
+	mv = Accdet_PMIC_IMM_GetOneChannelValue(1);
+	if (mv >= 210 && mv <= 295)
+		x620_armed = true;
+	down = x620_armed && mv >= (x620_key_down ? 308 : 330) && mv <= 440;
+	if (down == x620_key_down) {
+		x620_streak = 0;
+	} else if (++x620_streak >= 2) {
+		x620_key_down = down;
+		x620_streak = 0;
+		send_key_event(MD_KEY, down);
+	}
+	schedule_delayed_work(&x620_remote_work, msecs_to_jiffies(24));
+out:
+	mutex_unlock(&accdet_eint_irq_sync_mutex);
+}
+
 static void multi_key_detection(int current_status)
 {
 	int m_key = 0;
 	int cali_voltage = 0;
 
 	if (0 == current_status) {
-		cali_voltage = Accdet_PMIC_IMM_GetOneChannelValue(1);
+		cali_voltage = typec_jack ? x620_sample_key() :
+			Accdet_PMIC_IMM_GetOneChannelValue(1);
 		/*ACCDET_DEBUG("[Accdet]adc cali_voltage1 = %d mv\n", cali_voltage);*/
-		m_key = cur_key = key_check(cali_voltage);
+		if (cali_voltage < 0)
+			return;
+		m_key = cur_key = typec_jack ?
+			x620_remote_key(x620_idle_mv, cali_voltage) : key_check(cali_voltage);
 	}
-	mdelay(30);
+	if (typec_jack)
+		msleep(20);
+	else
+		mdelay(30);
 #ifdef CONFIG_ACCDET_EINT_IRQ
 	if (((pmic_pwrap_read(ACCDET_IRQ_STS) & EINT_IRQ_STATUS_BIT) != EINT_IRQ_STATUS_BIT) || eint_accdet_sync_flag) {
 #else	/* ifdef CONFIG_ACCDET_EINT */
@@ -711,6 +956,18 @@ int accdet_irq_handler(void)
 	u64 cur_time = 0;
 
 	cur_time = accdet_get_current_time();
+
+	/* The Type-C controller owns insertion and removal. Only the normal
+	 * ACCDET interrupt is used for jack classification and remote keys.
+	 */
+	if (typec_jack) {
+		if (pmic_pwrap_read(ACCDET_IRQ_STS) & IRQ_STATUS_BIT) {
+			clear_accdet_interrupt();
+			if (READ_ONCE(cur_eint_state) == EINT_PIN_PLUG_IN)
+				accdet_workqueue_func();
+		}
+		return 1;
+	}
 
 #ifdef CONFIG_ACCDET_EINT_IRQ
 	ACCDET_DEBUG("[Accdet accdet_irq_handler]clear_accdet_eint_interrupt: ACCDET_IRQ_STS = 0x%x\n",
@@ -808,8 +1065,13 @@ static inline void check_cable_type(void)
 
 	/*ACCDET_DEBUG("[Accdet]check_cable_type: ACCDET_IRQ_STS = 0x%x\n", pmic_pwrap_read(ACCDET_IRQ_STS));*/
 	IRQ_CLR_FLAG = false;
+	if (typec_jack && READ_ONCE(x620_reverse) && cable_type == HEADSET_MIC &&
+	    (READ_ONCE(x620_on_return) || time_before(jiffies, READ_ONCE(x620_settle))))
+		goto acknowledge;
 	switch (accdet_status) {
 	case PLUG_OUT:
+		if (typec_jack && cable_type == NO_DEVICE)
+			current_status = x620_detect_contacts(current_status);
 #ifdef CONFIG_ACCDET_PIN_RECOGNIZATION
 		pmic_pwrap_write(ACCDET_DEBOUNCE1, cust_headset_settings->debounce1);
 #endif
@@ -1065,6 +1327,7 @@ static inline void check_cable_type(void)
 
 	}
 
+acknowledge:
 	if (!IRQ_CLR_FLAG) {
 		mutex_lock(&accdet_eint_irq_sync_mutex);
 		if (1 == eint_accdet_sync_flag) {
@@ -1107,7 +1370,8 @@ static void accdet_work_callback(struct work_struct *work)
 #endif
 #endif
 	mutex_lock(&accdet_eint_irq_sync_mutex);
-	if (1 == eint_accdet_sync_flag)
+	if (eint_accdet_sync_flag && (!typec_jack ||
+	    READ_ONCE(cur_eint_state) == EINT_PIN_PLUG_IN))
 		switch_set_state((struct switch_dev *)&accdet_data, cable_type);
 	else
 		ACCDET_DEBUG("[Accdet] Headset has plugged out don't set accdet state\n");
@@ -1210,7 +1474,10 @@ static inline void accdet_init(void)
 #endif
 	pmic_pwrap_write(INT_CON_ACCDET_SET, RG_ACCDET_IRQ_SET);
 #ifdef CONFIG_ACCDET_EINT_IRQ
-	pmic_pwrap_write(INT_CON_ACCDET_SET, RG_ACCDET_EINT_IRQ_SET);
+	if (typec_jack)
+		pmic_pwrap_write(INT_CON_ACCDET_CLR, RG_ACCDET_EINT_IRQ_CLR);
+	else
+		pmic_pwrap_write(INT_CON_ACCDET_SET, RG_ACCDET_EINT_IRQ_SET);
 #endif
 #ifdef ACCDET_NEGV_IRQ
 	pmic_pwrap_write(INT_CON_ACCDET_SET, RG_ACCDET_NEGV_IRQ_SET);
@@ -1221,8 +1488,10 @@ static inline void accdet_init(void)
 		| (accdet_dts_data.mic_mode_vol<<4) | 0x80);
 	pmic_pwrap_write(ACCDET_RSV, 0x0010);
 #ifdef CONFIG_ACCDET_EINT_IRQ
-	pmic_pwrap_write(ACCDET_ADC_REG, pmic_pwrap_read(ACCDET_ADC_REG)
-		| ACCDET_EINT_CON_EN); /*Internal connection between ACCDET and EINT*/
+	if (typec_jack)
+		pmic_pwrap_write(ACCDET_ADC_REG, pmic_pwrap_read(ACCDET_ADC_REG) & ~ACCDET_EINT_CON_EN);
+	else
+		pmic_pwrap_write(ACCDET_ADC_REG, pmic_pwrap_read(ACCDET_ADC_REG) | ACCDET_EINT_CON_EN);
 #endif
 #ifdef ACCDET_NEGV_IRQ
 	pmic_pwrap_write(ACCDET_EINT_NV, pmic_pwrap_read(ACCDET_EINT_NV) | ACCDET_NEGV_DT_EN);
@@ -1236,6 +1505,14 @@ static inline void accdet_init(void)
 		pmic_pwrap_write(ACCDET_MICBIAS_REG, pmic_pwrap_read(ACCDET_MICBIAS_REG) | 0x0104);
 	}
     /**************************************************************************************************/
+	if (typec_jack) {
+		pmic_pwrap_write(ACCDET_CTRL, ACCDET_DISABLE);
+		pmic_pwrap_write(ACCDET_STATE_SWCTRL, 0);
+		pmic_pwrap_write(TOP_CKPDN_SET, RG_ACCDET_CLK_SET);
+		pmic_pwrap_write(ACCDET_AUXADC_AUTO_SPL,
+				 pmic_pwrap_read(ACCDET_AUXADC_AUTO_SPL) | ACCDET_AUXADC_AUTO_SET);
+		return;
+	}
 #if defined CONFIG_ACCDET_EINT
 	/* disable ACCDET unit*/
 	pre_state_swctrl = pmic_pwrap_read(ACCDET_STATE_SWCTRL);
@@ -1562,11 +1839,12 @@ int mt_accdet_probe(struct platform_device *dev)
 	if (ret != 0)
 		ACCDET_ERROR("create attribute err = %d\n", ret);
 #endif
+	x620_hp_init(&dev->dev);
 	pmic_register_interrupt_callback(12, accdet_int_handler);
 	pmic_register_interrupt_callback(13, accdet_eint_int_handler);
 	ACCDET_INFO("[Accdet]accdet_probe : ACCDET_INIT\n");
 	if (g_accdet_first == 1) {
-		eint_accdet_sync_flag = 1;
+		eint_accdet_sync_flag = !typec_jack;
 #ifdef CONFIG_ACCDET_EINT_IRQ
 		accdet_eint_workqueue = create_singlethread_workqueue("accdet_eint");
 		INIT_WORK(&accdet_eint_work, accdet_eint_work_callback);
@@ -1578,8 +1856,9 @@ int mt_accdet_probe(struct platform_device *dev)
 		if (ret == 0) {
 			accdet_init();
 			accdet_pmic_Read_Efuse_HPOffset();
-			/*schedule a work for the first detection*/
-			queue_work(accdet_workqueue, &accdet_work);
+			/* Type-C provides the first insertion notification. */
+			if (!typec_jack)
+				queue_work(accdet_workqueue, &accdet_work);
 #ifdef CONFIG_ACCDET_EINT
 			accdet_disable_workqueue = create_singlethread_workqueue("accdet_disable");
 			INIT_WORK(&accdet_disable_work, disable_micbias_callback);
@@ -1602,6 +1881,7 @@ void mt_accdet_remove(void)
 #if defined CONFIG_ACCDET_EINT || defined CONFIG_ACCDET_EINT_IRQ
 	destroy_workqueue(accdet_eint_workqueue);
 #endif
+	cancel_delayed_work_sync(&x620_remote_work);
 	destroy_workqueue(accdet_workqueue);
 	switch_dev_unregister(&accdet_data);
 	device_del(accdet_nor_device);
@@ -1664,6 +1944,9 @@ static void mt_accdet_pm_disable(unsigned long a)
 void mt_accdet_pm_restore_noirq(void)
 {
 	int current_status_restore = 0;
+
+	if (typec_jack)
+		return;
 
 	ACCDET_DEBUG("[Accdet]accdet_pm_restore_noirq start!\n");
 	/*enable ACCDET unit*/

@@ -671,7 +671,13 @@
 	};
 };
 /*TOUCH end*/
+&mt_soc_codec_name {
+	/* EUI leaves the generic E2 headphone depop GPIO unused on S7. */
+	use_hp_depop_flow = <3>; /* HP_DEPOP_FLOW_NONE */
+};
+
 &accdet {
+		leeco,typec-jack;
 		accdet-mic-vol = <7>;
 		headset-mode-setting = <0x500 0x500 1 0x1F0 0x800 0x800 0x20>;
 		accdet-plugout-debounce = <1>;

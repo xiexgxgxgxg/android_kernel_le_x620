@@ -325,6 +325,8 @@ static struct snd_pcm_hw_constraint_list constraints_sample_rates = {
 	.list = soc_high_supported_sample_rates,
 };
 
+static void x620_reset_voice(void);
+
 static int mtk_capture_pcm_open(struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
@@ -352,12 +354,14 @@ static int mtk_capture_pcm_open(struct snd_pcm_substream *substream)
 		return ret;
 	}
 
+	x620_reset_voice();
 	pr_aud("mtk_capture_pcm_open return\n");
 	return 0;
 }
 
 static int mtk_capture_pcm_close(struct snd_pcm_substream *substream)
 {
+	x620_reset_voice();
 	AudDrv_ADC_Clk_Off();
 	AudDrv_Clk_Off();
 	return 0;
@@ -394,6 +398,81 @@ static bool CheckNullPointer(void *pointer)
 		return true;
 	}
 	return false;
+}
+
+#ifdef CONFIG_MTK_ACCDET
+extern int x620_mic_route(void);
+#else
+static inline int x620_mic_route(void) { return 0; }
+#endif
+extern bool x620_headset_capture(void);
+
+/* X620 headset input uses 48 kHz stereo with signed 24-bit data in the low
+ * three bytes. Leave the DMA ring and the reference channel untouched. */
+struct x620_filter {
+	s32 dc, lp1, lp2;
+	int ramp;
+};
+static struct x620_filter x620_voice;
+
+static void x620_reset_voice(void)
+{
+	memset(&x620_voice, 0, sizeof(x620_voice));
+}
+
+static int x620_filter_sample(struct x620_filter *f, int x)
+{
+	int y, mag;
+
+	/* Remove DC and roll off high-frequency noise before the MTK
+	 * voice processor. Limit peaks and fade in after contact changes. */
+	f->dc += (x - f->dc) >> 6;
+	f->lp1 += (x - f->dc - f->lp1) >> 1;
+	f->lp2 += (f->lp1 - f->lp2) >> 1;
+	y = f->lp2 * 4;
+	mag = abs(y);
+	if (mag > 0x300000) {
+		mag = min(0x700000, 0x300000 + ((mag - 0x300000) >> 3));
+		y = y < 0 ? -mag : mag;
+	}
+	if (f->ramp < 1024)
+		y = (s64)y * ++f->ramp >> 10;
+	return y;
+}
+
+static unsigned long x620_copy_capture(struct snd_pcm_substream *substream,
+				       void __user *dst, const void *src, size_t bytes)
+{
+	const s32 *in = src;
+	s32 out[64];
+	int route = x620_mic_route();
+
+	if (!route || substream->runtime->format != SNDRV_PCM_FORMAT_S32_LE ||
+	    substream->runtime->channels != 2 || substream->runtime->rate != 48000 ||
+	    !x620_headset_capture() || (bytes & 7)) {
+		memset(&x620_voice, 0, sizeof(x620_voice));
+		return copy_to_user(dst, src, bytes);
+	}
+	if (route == 2) {
+		memset(&x620_voice, 0, sizeof(x620_voice));
+		return clear_user(dst, bytes);
+	}
+	while (bytes) {
+		size_t n = min(bytes, sizeof(out)), i;
+
+		for (i = 0; i < n / sizeof(s32); i += 2) {
+			int x = sign_extend32(in[i], 23);
+
+			out[i] = x620_filter_sample(&x620_voice, x);
+			out[i + 1] = in[i + 1];
+		}
+		if (copy_to_user(dst, out, n))
+			return 1;
+		dst = (char __user *)dst + n;
+		in += n / sizeof(s32);
+		bytes -= n;
+	}
+	return 0;
 }
 
 static int mtk_capture_pcm_copy(struct snd_pcm_substream *substream,
@@ -461,7 +540,7 @@ static int mtk_capture_pcm_copy(struct snd_pcm_substream *substream,
 			       DMA_Read_Ptr, Vul_Block->u4DMAReadIdx);
 		}
 
-		if (copy_to_user((void __user *)Read_Data_Ptr,
+		if (x620_copy_capture(substream, (void __user *)Read_Data_Ptr,
 			(Vul_Block->pucVirtBufAddr + DMA_Read_Ptr), read_size)) {
 
 			pr_err("%s Fail 1 copy to user Ptr:%p, Addr:%p, ReadIdx:0x%x, Read_Ptr:%zu,size:%zu",
@@ -497,7 +576,7 @@ static int mtk_capture_pcm_copy(struct snd_pcm_substream *substream,
 			       __func__, size_1, Vul_Block->u4DataRemained,
 			       DMA_Read_Ptr, Vul_Block->u4DMAReadIdx);
 		}
-		if (copy_to_user((void __user *)Read_Data_Ptr,
+		if (x620_copy_capture(substream, (void __user *)Read_Data_Ptr,
 			(Vul_Block->pucVirtBufAddr + DMA_Read_Ptr), (unsigned int)size_1)) {
 
 			pr_err("%s Fail 2 copy to user Ptr:%p, Addr:%p, ReadIdx:0x%x, Read_Ptr:%zu,read_size:%zu",
@@ -525,7 +604,7 @@ static int mtk_capture_pcm_copy(struct snd_pcm_substream *substream,
 			       __func__, size_2, Vul_Block->u4DataRemained,
 			       DMA_Read_Ptr, Vul_Block->u4DMAReadIdx);
 		}
-		if (copy_to_user((void __user *)(Read_Data_Ptr + size_1),
+		if (x620_copy_capture(substream, (void __user *)(Read_Data_Ptr + size_1),
 			(Vul_Block->pucVirtBufAddr + DMA_Read_Ptr), size_2)) {
 
 			pr_err("%s Fail 3 copy to user Ptr:%p, Addr:%p, ReadIdx:0x%x , Read_Ptr:%zu, read_size:%zu",
